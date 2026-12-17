@@ -1,14 +1,15 @@
 """Uso: python ferramentas/tratar.py <peca>
 Lê assets/tripo/<peca>/malha.glb e textura.glb, grava assets/modelos/<peca>.glb
-Robô, loja, quarentena e estação já foram validados. kafka e bug são um ponto de
+Robô, loja, quarentena e estação já foram validados. kafka é um ponto de
 partida: confira o resultado na primeira vez e ajuste a função da peça."""
 import sys
 from pathlib import Path
 from scipy.spatial import ConvexHull
+import cv2
 import networkx as nx
 import numpy as np
 import trimesh
-from nucleo import COR_CREME, COR_TELA, achar_tela, bloco, componentes, fechar_abertura, montar, pintar, soldar, tampao
+from nucleo import COR_CREME, COR_TELA, achar_tela, bloco, componentes, fechar_abertura, montar, pintar, soldar, tampao, texels_3d
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -88,6 +89,73 @@ def fundos_quarentena(t, nos):
                 fundoTampa=("tampa", tampao(s, cima, linha + 0.008, False), COR_TELA))
 
 
+def bug(m, t):
+    """A carapaça é o pedaço solto que fica atrás do corpo. Vira o nó "casco", com o pivô
+    no meio da área em que ela encosta nas costas, para poder balançar."""
+    s = soldar(t)
+    v = lambda q: s.vertices[np.unique(s.faces[q])]
+    casco = min(componentes(s), key=lambda q: v(q)[:, 2].max())
+    g = np.array(["bug"] * len(t.faces), dtype=object)
+    g[casco] = "casco"
+    p = v(casco)
+    encosto = p[p[:, 2] > p[:, 2].max() - 0.015]
+    return g, dict(casco=(0, encosto[:, 1].mean(), p[:, 2].max()))
+
+
+def rosto_bug(t, img):
+    """O Tripo projetou os olhos e as bochechas das vistas de lado também na frente: ficam olhos
+    fantasmas, claros e meio transparentes, do lado de fora dos verdadeiros. Limpa pela posição 3D
+    de cada texel, protege o olho verdadeiro com um anel fino e deixa as bochechas 30% menores, de
+    borda definida e na mesma cor."""
+    pos = texels_3d(t, img.shape)
+    lab = cv2.cvtColor(img.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    ok = ~np.isnan(pos[..., 0])
+    P = np.nan_to_num(pos)
+    L, B = lab[..., 0], lab[..., 2]
+    rosto = ok & (P[..., 2] > 0.05) & (P[..., 1] > 0.5)
+    pele = np.median(lab[rosto & (L > 45) & (B < -15)], axis=0)
+    A = lab[..., 1]
+    rosa = np.clip((B - pele[2] - 3) / 12, 0, 1) * np.clip((A - pele[1] - 2) / 6, 0, 1) * (L > 50) * rosto  # bochecha: lilás para rosa
+    boca = rosto & (np.abs(P[..., 0]) < 0.085) & (P[..., 1] > 0.57) & (P[..., 1] < 0.65)
+    dif = np.linalg.norm(lab - pele, axis=-1)
+    novo = lab.copy()
+    for lado in (1, -1):
+        # olho verdadeiro: o miolo escuro; o raio vai até onde o escuro acaba
+        c = np.array([0.11 * lado, 0.68, 0.23])
+        for _ in range(4):
+            d = np.linalg.norm(P - c, axis=-1)
+            c = P[rosto & (L < 32) & (d < 0.05)].mean(0)
+        d = np.linalg.norm(P - c, axis=-1)
+        r = next(k for k in np.arange(0.01, 0.08, 0.002) if np.mean(L[ok & (d >= k) & (d < k + 0.004)] < 32) < 0.3)
+        anel = r + 0.007  # protege a borda clara e o contorno do olho
+        # bochecha: centro pelo miolo rosado, tamanho onde o rosa cai à metade
+        perto = ok & (P[..., 0] * lado > 0.08) & (P[..., 1] > 0.5) & (P[..., 1] < c[1]) & (d > anel)
+        w2 = rosa * perto * (rosa > 0.6)
+        cb = (P * w2[..., None]).sum((0, 1)) / w2.sum()
+        db = np.linalg.norm(P - cb, axis=-1)
+        rb = next(k for k in np.arange(0.005, 0.08, 0.002) if np.median(rosa[ok & (db >= k) & (db < k + 0.004)]) < 0.25)
+        cor = np.median(lab[ok & (db < 0.5 * rb)], axis=0)
+        print(f"bug lado {lado:+d}: olho em {c.round(3)}, raio {r:.3f} | bochecha em {cb.round(3)}, raio {rb:.3f} -> {0.7 * rb:.3f}")
+        # olhos fantasmas: perto do olho, do lado de fora, o que não é pele vira pele
+        fora = (P[..., 0] - c[0]) * lado > -0.3 * r
+        borda = np.clip((3.0 * r - d) / (0.6 * r), 0, 1)
+        zona = ok & fora & ~boca & (d > anel) & (rosa < 0.08)
+        w = zona * borda * np.maximum(np.clip((dif - 2) / 4, 0, 1), 0.5)
+        novo = novo * (1 - w[..., None]) + pele * w[..., None]
+        # bochecha 30% menor, borda definida, mesma cor; o rosa de fora vira pele
+        nova = 0.7 * rb
+        dentro = np.clip((nova - db) / 0.004 + 0.5, 0, 1)
+        area = ok & (db < 0.1) & (d > anel) & ~boca & (L > 50)
+        alvo = pele * (1 - dentro[..., None]) + cor * dentro[..., None]
+        m = area & ((rosa > 0.04) | (dentro > 0))
+        novo = np.where(m[..., None], alvo, novo)
+        # rastro da bochecha fantasma, do lado de fora: vira pele, com a beira suave
+        rastro = area & ~m & ((P[..., 0] - cb[0]) * lado > -0.3 * rb) & (db < 0.1)
+        w = rastro * np.clip((0.1 - db) / 0.02, 0, 1) * np.maximum(np.clip((dif - 2) / 4, 0, 1), 0.5)
+        novo = novo * (1 - w[..., None]) + pele * w[..., None]
+    return (np.clip(cv2.cvtColor(novo.astype(np.float32), cv2.COLOR_LAB2RGB), 0, 1) * 255).round().astype(np.uint8)
+
+
 VERDE_ESTACAO = "7CA194"  # o das cantoneiras
 
 
@@ -139,7 +207,7 @@ PECAS = {
     "quarentena": dict(separar=quarentena, telas=("tela",), giro=-90, tampoes=fundos_quarentena,
                        roxo=True, preparar=fechar_dobradicas,
                        cores=dict(dobradicas="856AA1")),
-    "bug": dict(separar=lambda m, t: (np.array(["bug"] * len(t.faces), dtype=object), {}), creme=False),
+    "bug": dict(separar=bug, giro=-90, creme=False, roxo=True, retocar=rosto_bug),
 }
 
 if __name__ == "__main__":

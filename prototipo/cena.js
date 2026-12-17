@@ -218,8 +218,8 @@ function atualizar(dt) {
   const aberta = t < sim.lixeiraAbertaAte
   tampa.rotation.x = suave(tampa.rotation.x, aberta ? -1.1 : 0, dt, 8)
   const resto = sim.lixeiraAbertaAte + 3 - t // depois que a tampa fecha, o bug sai e corre
-  bug.visible = resto > 0 && resto < 3
-  if (bug.visible) { const k = 1 - resto / 3; bug.position.set(1.6 + k * 7, Math.abs(Math.sin(t * 12)) * 0.25, 5.9); bug.rotation.y = 1.1; bug.rotation.z = Math.sin(t * 12) * 0.12 }
+  bug.visible = sim.quarentena > 0 && resto > 0 && resto < 3 // só depois que uma mensagem podre entrou
+  if (bug.visible) { const k = 1 - resto / 3; bug.position.set(1.6 + k * 7, Math.abs(Math.sin(t * 12)) * 0.25, 5.2); bug.rotation.y = 1.1; bug.rotation.z = Math.sin(t * 12) * 0.12 }
 
   tLoja.mostrar('loja', 'pedidos'); tKafka.mostrar(total + ' mil', 'na fila'); tBanco.mostrar(sim.processados, 'gravados'); tQuar.mostrar(sim.quarentena)
   const caidos = sim.robos.filter((r) => r.caido).length

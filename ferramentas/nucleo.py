@@ -191,6 +191,26 @@ def corrigir_emendas(malha, img):
     return img[i[0], i[1]]
 
 
+def texels_3d(malha, forma):
+    """Posição 3D de cada texel da textura (NaN fora das ilhas de UV), para retocar a pintura pela forma."""
+    h, w = forma[:2]
+    uv = np.array(malha.visual.uv)
+    px = np.c_[uv[:, 0] * w, (1 - uv[:, 1]) * h] - 0.5
+    pos = np.full((h, w, 3), np.nan, np.float32)
+    for f in malha.faces:
+        q = px[f]
+        x0, y0 = np.maximum(np.floor(q.min(0)).astype(int) - 1, 0)
+        x1, y1 = np.minimum(np.ceil(q.max(0)).astype(int) + 2, [w, h])
+        base = np.c_[q, np.ones(3)].T
+        if x1 <= x0 or y1 <= y0 or abs(np.linalg.det(base)) < 1e-9:
+            continue
+        xs, ys = np.meshgrid(np.arange(x0, x1), np.arange(y0, y1))
+        b = np.linalg.solve(base, np.stack([xs.ravel(), ys.ravel(), np.ones(xs.size)]))
+        ok = (b > -0.02).all(0)
+        pos[ys.ravel()[ok], xs.ravel()[ok]] = b[:, ok].T @ malha.vertices[f]
+    return pos
+
+
 def pintar(malha, faces, cor, dentro):
     """Repinta na textura os pontos das faces em que dentro(posições 3D) é verdadeiro. Devolve outra malha."""
     img = textura(malha)
@@ -262,13 +282,14 @@ def achar_tela(malha, y=(0, 1)):
 
 def montar(malha_cinza, malha_pintada, saida, separar, telas=(), contorno=0.0035,
            creme=True, saturacao=1.0, normais="textura", giro=0, tampoes=None,
-           roxo=False, preparar=None, cores=None, sem_contorno=None):
+           roxo=False, preparar=None, cores=None, sem_contorno=None, retocar=None):
     """separar(malha) -> (nome do nó de cada face, {nó: pivô}).
     giro: graus em torno de y para a frente ficar em +z (o MCP exporta virado para +x: use -90).
     cores: {nó: cor em hexa} para nós de cor lisa, sem a pintura do Tripo.
     sem_contorno(malha) -> faces (verdadeiro ou falso) que não ganham contorno, por ficarem cobertas.
     preparar(malha pintada) -> malha: consertos de geometria antes de separar.
-    tampoes(malha, nós) -> {nó: (nó pai, malha, cor)}, peças lisas e sem contorno que fecham vazios e buracos."""
+    tampoes(malha, nós) -> {nó: (nó pai, malha, cor)}, peças lisas e sem contorno que fecham vazios e buracos.
+    retocar(malha pintada, imagem) -> imagem: consertos na pintura, depois de acertar as cores."""
     m, t = carregar(malha_cinza), carregar(malha_pintada)
     for x in (m, t):
         x.apply_transform(trimesh.transformations.rotation_matrix(np.radians(giro), [0, 1, 0]))
@@ -285,6 +306,8 @@ def montar(malha_cinza, malha_pintada, saida, separar, telas=(), contorno=0.0035
         img = igualar_creme(img)
     if roxo:
         img = igualar_roxo(img)
+    if retocar:
+        img = retocar(t, img)
     b = io.BytesIO()
     Image.fromarray(img).save(b, "JPEG", quality=90)
     b.seek(0)
