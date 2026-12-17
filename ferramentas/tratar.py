@@ -1,12 +1,13 @@
 """Uso: python ferramentas/tratar.py <peca>
 Lê assets/tripo/<peca>/malha.glb e textura.glb, grava assets/modelos/<peca>.glb
-Robô, loja e quarentena já foram validados. kafka, bug e estacao são um ponto de
+Robô, loja, quarentena e estação já foram validados. kafka e bug são um ponto de
 partida: confira o resultado na primeira vez e ajuste a função da peça."""
 import sys
 from pathlib import Path
 import networkx as nx
 import numpy as np
-from nucleo import achar_tela, componentes, fechar_abertura, montar, soldar, tampao
+import trimesh
+from nucleo import COR_CREME, COR_TELA, achar_tela, bloco, componentes, fechar_abertura, montar, soldar, tampao
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -82,15 +83,41 @@ def fundos_quarentena(t, nos):
     frisos = [q for q in componentes(s) if np.ptp(s.vertices[np.unique(s.faces[q])][:, 0]) > 0.98 * np.ptp(s.bounds[:, 0])]
     cima = next(q for q in frisos if nos[q[0]] == "tampa")
     baixo = next(q for q in frisos if nos[q[0]] == "corpo")
-    return dict(fundo=("corpo", tampao(s, baixo, linha - 0.008, True)),
-                fundoTampa=("tampa", tampao(s, cima, linha + 0.008, False)))
+    return dict(fundo=("corpo", tampao(s, baixo, linha - 0.008, True), COR_TELA),
+                fundoTampa=("tampa", tampao(s, cima, linha + 0.008, False), COR_TELA))
+
+
+def dentro_da_vala(t):
+    """Faces da vala que existe no piso da estação, na frente da torre (ver blocos_estacao)."""
+    c = t.triangles_center
+    h = (c[:, 1] - t.bounds[0, 1]) / np.ptp(t.bounds[:, 1])
+    return (abs(c[:, 0]) < 0.31) & (c[:, 2] > -0.108) & (c[:, 2] < -0.012) & (h > 0.04) & (h < 0.1385)
+
+
+def blocos_estacao(t, nos):
+    """A torre veio com buracos ao lado das cantoneiras. Um bloco creme tapa os de baixo e entra um pouco na base;
+    o outro tapa os de cima e termina antes da curva das cantoneiras. Os limites ficam uns 0,004 para dentro da
+    superfície mais recuada de cada lado, medida nesta malha: se gerar outra, meça de novo."""
+    s = soldar(t)
+    alt, piso = np.ptp(s.bounds[:, 1]), s.bounds[0, 1]
+    y = lambda h: piso + h * alt
+    v = lambda q: s.vertices[np.unique(s.faces[q])]
+    # a torre é a peça mais alta que vai da base ao topo
+    torre = max(componentes(s), key=lambda q: np.ptp(v(q)[:, 1]))
+    # o piso tem uma vala na frente da torre, com 0,09 de fundo: a placa cobre na cor do piso pintado
+    vala = trimesh.creation.box(bounds=[[-0.303, y(0.12), -0.16], [0.303, y(0.1375), -0.012]])
+    vala = trimesh.Trimesh(vala.triangles.reshape(-1, 3), np.arange(36).reshape(-1, 3), process=False)
+    return dict(pisoVala=("estacao", vala, "A16C47"),
+                blocoBaixo=("estacao", bloco(s, torre, y(0.26), y(0.09), y(0.30), 0.300, -0.113, -0.395), COR_CREME),
+                blocoCima=("estacao", bloco(s, torre, y(0.26), y(0.78), y(0.905), 0.290, -0.113, -0.398), COR_CREME))
 
 
 PECAS = {
     "robo": dict(separar=robo, telas=("visor", "telaMochila"), saturacao=1.28, normais="malha", creme=False),
     "loja": dict(separar=so_tela("loja", (0.6, 0.85)), telas=("tela",)),
     "kafka": dict(separar=so_tela("kafka", (0.5, 0.9)), telas=("tela",)),
-    "estacao": dict(separar=so_tela("estacao", (0.6, 0.95)), telas=("tela",)),
+    "estacao": dict(separar=so_tela("estacao", (0.6, 0.95)), telas=("tela",), giro=-90, tampoes=blocos_estacao,
+                    sem_contorno=dentro_da_vala),
     "quarentena": dict(separar=quarentena, telas=("tela",), giro=-90, tampoes=fundos_quarentena,
                        roxo=True, preparar=fechar_dobradicas,
                        cores=dict(dobradicas="856AA1")),

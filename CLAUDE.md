@@ -19,13 +19,13 @@ Converse em português do Brasil. Código e README público em inglês; textos d
 1. Rodar o protótipo (comando abaixo) e conferir se abre.
 2. Criar o repositório (seção Git).
 3. Conectar o MCP do Tripo e ler o schema das ferramentas, sem gastar nada (seção Tripo).
-4. Gerar as peças que faltam: `estacao`, `kafka` e `bug`.
+4. Gerar as peças que faltam: `kafka` e `bug`.
 5. Fechar com o dono as decisões em aberto e só então começar o MVP.
 
 ## O que já existe
 
 ```
-assets/modelos/       robo.glb, loja.glb, banco.glb, quarentena.glb (prontos)
+assets/modelos/       robo.glb, loja.glb, banco.glb, quarentena.glb, estacao.glb (prontos)
 assets/referencias/   quatro vistas aprovadas de cada peça (frente, esquerda, costas, direita)
 assets/tripo/<peca>/  malha.glb e textura.glb como saíram do Tripo
 ferramentas/          inspecionar.py, tratar.py, banco.py, nucleo.py
@@ -39,7 +39,7 @@ python3 -m http.server 8000
 # abrir http://localhost:8000/prototipo/
 ```
 
-Ele carrega `kafka.glb`, `bug.glb` e `estacao.glb` sozinho quando existirem em `assets/modelos/`. Até lá mostra blocos no lugar, e os três erros 404 no console são esperados. Posição e escala dessas três são estimativas: ajuste em `cena.js` quando os modelos chegarem.
+Ele carrega `kafka.glb` e `bug.glb` sozinho quando existirem em `assets/modelos/`. Até lá mostra blocos no lugar, e os dois erros 404 no console são esperados. Posição e escala dessas duas e da `estacao` são estimativas: ajuste em `cena.js` quando os modelos chegarem.
 
 `prototipo/simulacao.js` tem as regras, sem Three.js. No produto, é ele que sai e dá lugar ao estado vindo do servidor. `?manual` na URL para o relógio e libera `window.avancar(segundos)`, útil para testes.
 
@@ -60,7 +60,7 @@ Ele carrega `kafka.glb`, `bug.glb` e `estacao.glb` sozinho quando existirem em `
 | `banco` | Código (`banco.py`) | Triângulo | não se aplica | em código | Pronto, 8.992 triângulos |
 | `kafka` (central) | Tripo P2.0 | Quad | 6000 | 2K | Imagens prontas, gerar |
 | `bug` | Tripo P2.0 | Quad | 4000 | 2K | Imagens prontas, gerar |
-| `estacao` (recarga) | Tripo P2.0 | Quad | 4000 | 2K | Imagens prontas, gerar |
+| `estacao` (recarga) | Tripo P2.0 | Quad | 4000 | 2K | Pronta, 7.878 triângulos |
 | `quarentena` (DLQ) | Tripo P2.0 | Quad | 4000 | 2K | Pronta, 7.751 triângulos |
 | placar, poste, cone, pallets, árvore | Código | Triângulo | até 3000 triângulos cada | em código | A fazer |
 | chão, esteiras, caixas | Código | Triângulo | caixa com até 100 | em código | Versão simples no protótipo |
@@ -75,6 +75,7 @@ Todos: altura de 1 metro, frente para +z, GLB. Sem rig: os movimentos são feito
 - `loja`: `loja`, `tela`. A porta é pintada, não é um buraco.
 - `banco`: `banco`, `tela`, `fenda`, `luz1`, `luz2`, `luz3`.
 - `quarentena`: `corpo`, `tela`, `dobradicas` e `tampa`, que gira no eixo das dobradiças (`rotation.x` negativo abre). `fundo` e `fundoTampa` fecham a caixa, que é oca.
+- `estacao`: `estacao`, `tela`. A malha veio com buracos na torre e uma vala no piso: `blocoBaixo`, `blocoCima` e `pisoVala` tapam, e são criados pelo `tratar.py`.
 - `bug` é uma peça só: anima com pulo, esticada e balanço.
 
 ### Visual
@@ -115,7 +116,7 @@ O MCP aceitou o P2.0 nesta conta (quarentena, 17/12/2026). Se recusar, pare e av
 - Quad, polígonos da tabela, **sem textura**: `quad: true`, `face_limit`, `texture: false`. `idempotency_key` fixa por peça, para recuperar a tarefa sem cobrar de novo.
 - Enviar cada imagem com `tripo_create_image_upload_grant` (PNG, até 20 MiB) e mapear `front`, `left`, `back`, `right` para `frente`, `esquerda`, `costas`, `direita`. "Esquerda" é o lado esquerdo do personagem, e os arquivos já seguem isso.
 - Baixar na hora para `assets/tripo/<peca>/malha.glb`. Os links expiram e os modelos do MCP não aparecem na biblioteca do site.
-- Rodar `inspecionar.py`, mostrar a malha e esperar aprovação.
+- Rodar `inspecionar.py`, que avisa de malha picada e de buracos que deixam ver por dentro, mostrar a malha e esperar aprovação. Ele não detecta valas no piso nem vãos que atravessam a peça: olhe também.
 - Textura com `tripo_texture_model`, usando as mesmas quatro imagens: `texture_quality: standard` (2K) e `delight: true`. O PBR é outra ferramenta, não use. Salvar em `textura.glb`.
 - Rodar `tratar.py` e conferir o resultado dentro do protótipo.
 
@@ -128,7 +129,7 @@ Os GLB do MCP vêm com `EXT_meshopt_compression` (as ferramentas decodificam soz
 | Malha P2.0 | 100 |
 | Textura 2K | 10 na tabela do MCP; o site cobrou 20 |
 | Uma peça | 110 a 120 |
-| As três que faltam | 330 a 360 |
+| As duas que faltam | 220 a 240 |
 
 O saldo estimado em 17/12 era de uns 855 créditos. Confira com o dono antes de gastar.
 
@@ -146,7 +147,7 @@ python ferramentas/inspecionar.py assets/tripo/kafka/malha.glb
 python ferramentas/tratar.py kafka
 ```
 
-`tratar.py` iguala o creme, corrige o preto que vaza nas emendas, separa telas e partes móveis em nós e cria o contorno. Robô, loja, banco e quarentena foram validados. As configurações de `kafka`, `bug` e `estacao` são palpites escritos antes dos modelos existirem: confira se a `tela` saiu certa e ajuste a função da peça. No `bug`, ligue `roxo=True`.
+`tratar.py` iguala o creme, corrige o preto que vaza nas emendas, separa telas e partes móveis em nós e cria o contorno. Robô, loja, banco, quarentena e estação foram validados. As configurações de `kafka` e `bug` são palpites escritos antes dos modelos existirem: confira se a `tela` saiu certa e ajuste a função da peça. No `bug`, ligue `roxo=True`.
 
 ## O jogo
 

@@ -11,11 +11,12 @@ import networkx as nx
 import numpy as np
 import trimesh
 from PIL import Image, ImageEnhance
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import binary_opening, distance_transform_edt, label
 from scipy.spatial import ConvexHull, cKDTree
 
 COR_CONTORNO = "33291F"
 COR_TELA = "17202B"
+COR_CREME = "E8DCC0"  # o mesmo de CREME_LAB
 CREME_LAB = np.array([88.1, -0.7, 15.2])  # creme do robô, referência das outras peças
 ROXO_LAB = np.array([64.3, 20.2, -30.1])  # #A592D2: sob a luz quente da cena aparece perto de #AD90C5, o roxo das referências
 
@@ -39,6 +40,62 @@ def carregar(caminho):
         subprocess.run([npx, "--yes", "@gltf-transform/cli@4", "dequantize", str(Path(caminho).resolve()), str(copia)],
                        check=True, capture_output=True)
         return trimesh.load(copia).to_geometry()
+
+
+def do_mcp(caminho):
+    """O MCP do Tripo exporta com meshopt e com a frente em +x; o site, sem meshopt e com a frente em +z."""
+    return b"EXT_meshopt_compression" in Path(caminho).read_bytes()[:20000]
+
+
+def ver_avesso(malha, direcao, pixels=320):
+    """Olha a malha de uma direção e marca os pixels em que a primeira superfície visível é um avesso."""
+    d = np.array(direcao, float) / np.linalg.norm(direcao)
+    lado = np.cross([0, 1, 0], d)
+    lado = lado / np.linalg.norm(lado) if np.linalg.norm(lado) > 1e-6 else np.array([1.0, 0, 0])
+    cima = np.cross(d, lado)
+    meio, raio = malha.bounds.mean(0), np.linalg.norm(np.ptp(malha.bounds, axis=0)) / 2
+    passo = 2 * raio / pixels
+    tri = malha.triangles - meio
+    # pontos a menos de meio pixel um do outro em cada triângulo
+    n = np.maximum(1, np.ceil(np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2).max(1) / (passo * 0.45))).astype(int)
+    prof = np.full(pixels * pixels, -np.inf)
+    avesso = np.zeros(pixels * pixels, bool)
+    frente = malha.face_normals @ d
+    for avessos in (False, True):
+        z = np.full(pixels * pixels, -np.inf)
+        for k in np.unique(n):
+            f = np.where((n == k) & ((frente < -0.02) if avessos else (frente > 0)))[0]
+            if not len(f):
+                continue
+            i, j = np.meshgrid(np.arange(k + 1), np.arange(k + 1))
+            i, j = i[i + j <= k] / k, j[i + j <= k] / k
+            p = (tri[f, 0][:, None] * (1 - i - j)[:, None] + tri[f, 1][:, None] * i[:, None] + tri[f, 2][:, None] * j[:, None]).reshape(-1, 3)
+            px = ((p @ lado + raio) / passo).astype(int).clip(0, pixels - 1)
+            py = ((raio - p @ cima) / passo).astype(int).clip(0, pixels - 1)
+            np.maximum.at(z, py * pixels + px, p @ d)
+        if avessos:
+            avesso = z > prof + 0.004
+        else:
+            prof = z
+    return avesso.reshape(pixels, pixels), (prof > -np.inf).reshape(pixels, pixels) | avesso.reshape(pixels, pixels)
+
+
+def buracos(malha, minimo=12):
+    """Aberturas que deixam ver por dentro, olhando de lado e de cima (por baixo não conta: a peça fica no chão).
+    Devolve [(pixels, vista, altura de 0 a 1 na imagem)], da maior para a menor."""
+    nomes = ["frente", "frente-esquerda", "esquerda", "costas-esquerda", "costas", "costas-direita", "direita", "frente-direita"]
+    achados = []
+    for grau, sufixo in ((0, ""), (35, ", de cima")):
+        for i, nome in enumerate(nomes):
+            a, e = np.radians(45 * i), np.radians(grau)
+            avesso, peca = ver_avesso(malha, (np.sin(a) * np.cos(e), np.sin(e), np.cos(a) * np.cos(e)))
+            grupos, total = label(binary_opening(avesso, np.ones((2, 2))), np.ones((3, 3)))
+            linhas = np.where(peca.any(1))[0]
+            for g in range(1, total + 1):
+                y = np.where(grupos == g)[0]
+                if len(y) >= minimo:
+                    achados.append((len(y), nome + sufixo, 1 - (y.mean() - linhas[0]) / np.ptp(linhas)))
+    return sorted(achados, reverse=True)
 
 
 def soldar(malha):
@@ -76,6 +133,23 @@ def fechar_abertura(malha, faces):
                            vertex_normals=np.vstack([malha.vertex_normals, np.tile([0.0, 0.0, 1.0], (len(p), 1))]),
                            visual=trimesh.visual.TextureVisuals(uv=np.vstack([uv, np.tile(uv[malha.faces[faces[0], 0]], (len(p), 1))]), material=malha.visual.material),
                            process=False)
+
+
+def bloco(malha, faces, altura, y0, y1, lado, frente, costas):
+    """Bloco que tapa buracos por dentro: segue o contorno da parede na altura dada, até os limites
+    lado (x, dos dois lados), frente e costas (z)."""
+    p = malha.vertices[np.unique(malha.faces[faces])]
+    p = p[abs(p[:, 1] - altura) < 0.01][:, [0, 2]]
+    borda = p[ConvexHull(p).vertices]
+    borda = np.c_[np.interp(borda[:, 0], [p[:, 0].min(), p[:, 0].max()], [-lado, lado]),
+                  np.interp(borda[:, 1], [p[:, 1].min(), p[:, 1].max()], [costas, frente])]
+    n = len(borda)
+    v = np.vstack([np.insert(borda, 1, y0, axis=1), np.insert(borda, 1, y1, axis=1)])
+    f = [x for i in range(n) for x in ([i, (i + 1) % n, n + i], [(i + 1) % n, n + (i + 1) % n, n + i])]
+    f += [x for i in range(1, n - 1) for x in ([0, i, i + 1], [n, n + i + 1, n + i])]
+    b = trimesh.Trimesh(v, f, process=False)
+    b.fix_normals()
+    return trimesh.Trimesh(b.triangles.reshape(-1, 3), np.arange(3 * len(b.faces)).reshape(-1, 3), process=False)
 
 
 def tampao(malha, faces, y, para_cima, folga=0.93):
@@ -166,12 +240,13 @@ def achar_tela(malha, y=(0, 1)):
 
 def montar(malha_cinza, malha_pintada, saida, separar, telas=(), contorno=0.0035,
            creme=True, saturacao=1.0, normais="textura", giro=0, tampoes=None,
-           roxo=False, preparar=None, cores=None):
+           roxo=False, preparar=None, cores=None, sem_contorno=None):
     """separar(malha) -> (nome do nó de cada face, {nó: pivô}).
     giro: graus em torno de y para a frente ficar em +z (o MCP exporta virado para +x: use -90).
     cores: {nó: cor em hexa} para nós de cor lisa, sem a pintura do Tripo.
+    sem_contorno(malha) -> faces (verdadeiro ou falso) que não ganham contorno, por ficarem cobertas.
     preparar(malha pintada) -> malha: consertos de geometria antes de separar.
-    tampoes(malha, nós) -> {nó: (nó pai, placa)}, fundos escuros para peças ocas que abrem."""
+    tampoes(malha, nós) -> {nó: (nó pai, malha, cor)}, peças lisas e sem contorno que fecham vazios e buracos."""
     m, t = carregar(malha_cinza), carregar(malha_pintada)
     for x in (m, t):
         x.apply_transform(trimesh.transformations.rotation_matrix(np.radians(giro), [0, 1, 0]))
@@ -218,13 +293,14 @@ def montar(malha_cinza, malha_pintada, saida, separar, telas=(), contorno=0.0035
         c.merge_vertices(merge_tex=True, merge_norm=True)
         n = c.vertex_normals
         vv = c.vertices + n * contorno - p
-        cena.add_geometry(trimesh.Trimesh(vv, c.faces[:, ::-1], vertex_normals=-n, visual=Vis(uv=np.zeros((len(vv), 2)), material=traco), process=False),
+        fc = c.faces[~sem_contorno(t)[nos == g]] if sem_contorno else c.faces
+        cena.add_geometry(trimesh.Trimesh(vv, fc[:, ::-1], vertex_normals=-n, visual=Vis(uv=np.zeros((len(vv), 2)), material=traco), process=False),
                           node_name="contorno_" + g, geom_name="contorno_" + g, parent_node_name=g)
-    for g, (pai, placa) in (tampoes(t, nos) if tampoes else {}).items():
+    for g, (pai, placa, cor) in (tampoes(t, nos) if tampoes else {}).items():
         placa.apply_translation(-np.array(pivos.get(pai, (0, 0, 0)), float))
-        escuro = Mat(name=g, baseColorFactor=linear(COR_TELA), metallicFactor=0.0, roughnessFactor=1.0)
-        placa = trimesh.Trimesh(placa.vertices, placa.faces, vertex_normals=np.repeat(placa.face_normals[:1], len(placa.vertices), 0),
-                                visual=Vis(uv=np.zeros((len(placa.vertices), 2)), material=escuro), process=False)
+        liso = Mat(name=g, baseColorFactor=linear(cor), metallicFactor=0.0, roughnessFactor=1.0 if cor == COR_TELA else 0.75)
+        placa = trimesh.Trimesh(placa.vertices, placa.faces, vertex_normals=placa.vertex_normals,
+                                visual=Vis(uv=np.zeros((len(placa.vertices), 2)), material=liso), process=False)
         cena.add_geometry(placa, node_name=g, geom_name=g, parent_node_name=pai)
     cena.export(saida, include_normals=True)
     total = sum(len(x.faces) for k, x in cena.geometry.items() if not k.startswith("contorno_"))
