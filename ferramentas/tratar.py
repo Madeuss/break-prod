@@ -1,12 +1,12 @@
 """Uso: python ferramentas/tratar.py <peca>
 Lê assets/tripo/<peca>/malha.glb e textura.glb, grava assets/modelos/<peca>.glb
-Robô e loja já foram validados. kafka, bug, estacao e quarentena são um ponto de
+Robô, loja e quarentena já foram validados. kafka, bug e estacao são um ponto de
 partida: confira o resultado na primeira vez e ajuste a função da peça."""
 import sys
 from pathlib import Path
 import networkx as nx
 import numpy as np
-from nucleo import achar_tela, componentes, montar
+from nucleo import achar_tela, componentes, fechar_abertura, montar, soldar, tampao
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -46,14 +46,44 @@ def robo(m, t):
 
 
 def quarentena(m, t):
-    """Tampa = pedaços soltos acima da linha entre os dois frisos (cerca de 70% da altura)."""
+    """Tampa = pedaços soltos que começam acima da linha entre os dois frisos (68,8% da altura).
+    Usa a malha pintada: no MCP ela vem com as faces em outra ordem."""
     g, _ = so_tela("corpo", (0.1, 0.65))(m, t)
-    alt = np.ptp(m.bounds[:, 1])
-    corte = m.bounds[0, 1] + 0.70 * alt
-    for q in componentes(m):
-        if m.vertices[np.unique(m.faces[q])][:, 1].min() > corte - 0.02 * alt:
+    s = soldar(t)
+    y = lambda q: s.vertices[np.unique(s.faces[q])][:, 1]
+    piso, alt = s.bounds[0, 1], np.ptp(s.bounds[:, 1])
+    pinos = []
+    for q in componentes(s):
+        if y(q).min() > piso + 0.68 * alt:
             g[q] = "tampa"
-    return g, dict(tampa=(0, corte, m.bounds[0, 2]))  # gira na dobradiça, atrás
+        elif y(q).max() > piso + 0.70 * alt:  # passa da linha entre os frisos e não gira: dobradiça
+            g[q] = "dobradicas"
+            pinos.append(s.vertices[np.unique(s.faces[q])])
+    pinos = np.vstack(pinos)
+    eixo = (pinos.min(0) + pinos.max(0)) / 2
+    return g, dict(tampa=(0, eixo[1], eixo[2]))  # gira no eixo das dobradiças, atrás
+
+
+def fechar_dobradicas(t):
+    """As dobradiças vêm abertas no lado da tampa, que aparece quando ela levanta."""
+    s = soldar(t)
+    alt, piso = np.ptp(s.bounds[:, 1]), s.bounds[0, 1]
+    for q in componentes(s):
+        y = s.vertices[np.unique(s.faces[q])][:, 1]
+        if piso + 0.6 * alt < y.min() < piso + 0.68 * alt and y.max() > piso + 0.70 * alt and len(q) > 100:  # os pinos, menores, já são fechados
+            t = fechar_abertura(t, q)
+    return t
+
+
+def fundos_quarentena(t, nos):
+    """A caixa é oca: fecha o corpo logo abaixo da borda e a tampa logo acima da dela."""
+    s = soldar(t)
+    linha = s.vertices[np.unique(s.faces[nos == "tampa"])][:, 1].min()
+    frisos = [q for q in componentes(s) if np.ptp(s.vertices[np.unique(s.faces[q])][:, 0]) > 0.98 * np.ptp(s.bounds[:, 0])]
+    cima = next(q for q in frisos if nos[q[0]] == "tampa")
+    baixo = next(q for q in frisos if nos[q[0]] == "corpo")
+    return dict(fundo=("corpo", tampao(s, baixo, linha - 0.008, True)),
+                fundoTampa=("tampa", tampao(s, cima, linha + 0.008, False)))
 
 
 PECAS = {
@@ -61,7 +91,9 @@ PECAS = {
     "loja": dict(separar=so_tela("loja", (0.6, 0.85)), telas=("tela",)),
     "kafka": dict(separar=so_tela("kafka", (0.5, 0.9)), telas=("tela",)),
     "estacao": dict(separar=so_tela("estacao", (0.6, 0.95)), telas=("tela",)),
-    "quarentena": dict(separar=quarentena, telas=("tela",)),
+    "quarentena": dict(separar=quarentena, telas=("tela",), giro=-90, tampoes=fundos_quarentena,
+                       roxo=True, preparar=fechar_dobradicas,
+                       cores=dict(dobradicas="856AA1")),
     "bug": dict(separar=lambda m, t: (np.array(["bug"] * len(t.faces), dtype=object), {}), creme=False),
 }
 
