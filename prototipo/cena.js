@@ -129,9 +129,12 @@ if (mQuarentena) {
   bloco(1.75, 0.2, 1.15, CORES.creme, 0, 0.1, 0.5, eixo)
   tampa = eixo
 }
+// cada robô fica em pé na base da sua estação, de costas para a torre e de frente para a esteira
+const ROBO_X = 3.3, ESTACAO = { x: 3.63, escala: 1.5, piso: 0.139 * 1.5, meia: 0.73 } // meia: metade da largura da base
+const CAIDO = { x: 1.9, z: 1.2 } // onde o robô derrubado fica: x na cena, z a partir da esteira dele
 for (const z of FAIXAS) {
-  if (mEstacao) por(mEstacao.clone(true), 5, z, 1.5, -Math.PI / 2)
-  else { const b = new T.Mesh(new T.CylinderGeometry(0.62, 0.7, 0.1, 32), material(CORES.teal)); b.position.set(3.3, 0.05, z); b.receiveShadow = true; cena.add(b) }
+  if (mEstacao) por(mEstacao.clone(true), ESTACAO.x, z, ESTACAO.escala, -Math.PI / 2)
+  else { const b = new T.Mesh(new T.CylinderGeometry(0.62, 0.7, 0.1, 32), material(CORES.teal)); b.position.set(ROBO_X, 0.05, z); b.receiveShadow = true; cena.add(b) }
 }
 const bug = mBug ?? new T.Group()
 if (!mBug) { bloco(0.5, 0.6, 0.45, CORES.roxo, 0, 0.35, 0, bug) }
@@ -179,7 +182,8 @@ function atualizar(dt) {
   }
   sim.filas.forEach((f, i) => f.forEach((c) => por1(c, c.x, c.y, FAIXAS[i])))
   for (const v of sim.voando) {
-    const p = (k) => v.de[k] + (v.para[k] - v.de[k]) * v.t
+    // com v.via, curva que sobe antes de avançar, para passar por cima do robô e da torre
+    const p = (k) => v.via ? (1 - v.t) ** 2 * v.de[k] + 2 * v.t * (1 - v.t) * v.via[k] + v.t ** 2 * v.para[k] : v.de[k] + (v.para[k] - v.de[k]) * v.t
     por1(v.caixa, p(0), p(1) + v.arco * 4 * v.t * (1 - v.t), p(2), v.some ? 1 - v.t : 1)
   }
   caixas.count = n
@@ -190,12 +194,17 @@ function atualizar(dt) {
   sim.robos.forEach((e, i) => {
     const r = robos[i], carrega = !!e.carga, podre = e.carga?.tipo === 'podre'
     const panico = !e.caido && !carrega && sim.filas[i].length > 16
-    r.eixo.position.set(3.3 + (podre ? Math.sin(t * 45) * 0.04 : 0), 0, e.z)
-    // de frente para a esteira; com a caixa na mão, vira um pouco para a câmera
-    r.giro = suave(r.giro, carrega ? 0.5 : -0.75, dt, 9)
+    // sobe na base quando está numa estação e desce ao chão para ir até outra
+    const longe = Math.min(...FAIXAS.map((z) => Math.abs(e.z - z)))
+    const piso = mEstacao ? ESTACAO.piso * (1 - T.MathUtils.smoothstep(longe, ESTACAO.meia - 0.1, ESTACAO.meia + 0.2)) : 0
+    // derrubado, ele é jogado no vão entre as esteiras: a base fica livre para quem assumir a partição
+    const q = T.MathUtils.smoothstep(e.tombo, 0, 1)
+    r.eixo.position.set(T.MathUtils.lerp(ROBO_X, CAIDO.x, q) + (podre ? Math.sin(t * 45) * 0.04 : 0), piso * (1 - q) + Math.sin(Math.PI * q) * 0.7, e.z + CAIDO.z * q)
+    // de frente para a esteira; com a caixa na mão, vira só um pouco para a câmera, senão o braço entra na torre
+    r.giro = suave(r.giro, e.caido ? 0 : -Math.PI / 2 + (carrega ? 0.3 : 0), dt, 9)
     r.eixo.rotation.y = r.giro
     r.corpo.rotation.z = -1.45 * e.tombo
-    r.corpo.position.y = 0.235 * e.tombo
+    r.corpo.position.set(-0.45 * e.tombo, 0.235 * e.tombo, 0)
     const passo = e.andando ? Math.sin(t * 16) * 0.6 : 0
     r.pE.rotation.x = suave(r.pE.rotation.x, passo, dt, 20)
     r.pD.rotation.x = suave(r.pD.rotation.x, -passo, dt, 20)
@@ -219,11 +228,16 @@ function atualizar(dt) {
   $('pontos').textContent = `${sim.pontos} pts`
 }
 
+// ?vista=cima e ?vista=perto abrem com outra câmera, para conferir a cena
+const VISTAS = { cima: { alvo: [0.6, 0, 0.6], de: [0.02, 1, 0.12], dist: 24 }, perto: { alvo: [3.4, 0.8, 0.6], de: [-0.55, 0.5, 0.9], dist: 9 } }
+const vista = VISTAS[new URLSearchParams(location.search).get('vista')]
+if (vista) orbita.target.set(...vista.alvo)
+
 function tamanho() {
   render.setSize(innerWidth, innerHeight)
   camera.aspect = innerWidth / innerHeight
-  const dist = Math.max(21, 32 / camera.aspect)
-  camera.position.set(0.36, 0.56, 0.75).normalize().multiplyScalar(dist).add(orbita.target)
+  const dist = vista?.dist ?? Math.max(21, 32 / camera.aspect)
+  camera.position.set(...(vista?.de ?? [0.36, 0.56, 0.75])).normalize().multiplyScalar(dist).add(orbita.target)
   camera.updateProjectionMatrix()
 }
 addEventListener('resize', tamanho)

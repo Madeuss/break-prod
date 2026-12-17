@@ -78,7 +78,7 @@ export function criarSimulacao() {
         if (r.espera > 0) continue
         const c = r.carga
         r.carga = null
-        const de = [3.9, 0.9, r.z]
+        const de = [2.75, 0.8, r.z] // nas mãos do robô, na frente dele
         if (c.tipo === 'podre') {
           const v = 0.9 // a viagem dura 1 / v segundos: a tampa espera a caixa chegar e fecha meio segundo depois
           s.lixeiraAbertaAte = s.agora + 1 / v + 0.5
@@ -86,10 +86,10 @@ export function criarSimulacao() {
           s.voando.push({ caixa: c, de, para: CAMINHO.quarentena, t: 0, v, arco: 1.6, fim: () => s.quarentena++ })
         } else if (c.tipo === 'duplicado' && cobrados.has(c.id)) {
           avisar('Repetido: já foi cobrado, ignorado')
-          s.voando.push({ caixa: c, de, para: [3.9, 2.6, r.z], t: 0, v: 1.8, arco: 0, some: true })
+          s.voando.push({ caixa: c, de, para: [2.75, 2.6, r.z], t: 0, v: 1.8, arco: 0, some: true })
         } else {
           cobrados.add(c.id); s.processados++
-          s.voando.push({ caixa: c, de, para: CAMINHO.banco, t: 0, v: 1.3, arco: 0.8 })
+          s.voando.push({ caixa: c, de, para: CAMINHO.banco, via: [2.75, 4.2, r.z], t: 0, v: 1.3, arco: 0 })
         }
         continue
       }

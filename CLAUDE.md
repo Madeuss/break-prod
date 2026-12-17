@@ -39,9 +39,11 @@ python3 -m http.server 8000
 # abrir http://localhost:8000/prototipo/
 ```
 
-Ele carrega `kafka.glb` e `bug.glb` sozinho quando existirem em `assets/modelos/`. Até lá mostra blocos no lugar, e os dois erros 404 no console são esperados. Posição e escala dessas duas e da `estacao` são estimativas: ajuste em `cena.js` quando os modelos chegarem.
+Ele carrega `kafka.glb` e `bug.glb` sozinho quando existirem em `assets/modelos/`. Até lá mostra blocos no lugar, e os dois erros 404 no console são esperados. Posição e escala dessas duas são estimativas: ajuste em `cena.js` quando os modelos chegarem.
 
-`prototipo/simulacao.js` tem as regras, sem Three.js. No produto, é ele que sai e dá lugar ao estado vindo do servidor. `?manual` na URL para o relógio e libera `window.avancar(segundos)`, útil para testes.
+Cada robô trabalha em pé na base da sua estação, de costas para a torre. Quando assume outra partição ele anda até a outra base e a estação fica parada. O robô derrubado cai no vão entre as esteiras, para deixar a base livre.
+
+`prototipo/simulacao.js` tem as regras, sem Three.js. No produto, é ele que sai e dá lugar ao estado vindo do servidor. `?manual` na URL para o relógio e libera `window.avancar(segundos)`, útil para testes. `?vista=cima` e `?vista=perto` abrem com outra câmera.
 
 ## Git
 
@@ -75,7 +77,7 @@ Todos: altura de 1 metro, frente para +z, GLB. Sem rig: os movimentos são feito
 - `loja`: `loja`, `tela`. A porta é pintada, não é um buraco.
 - `banco`: `banco`, `tela`, `fenda`, `luz1`, `luz2`, `luz3`.
 - `quarentena`: `corpo`, `tela`, `dobradicas` e `tampa`, que gira no eixo das dobradiças (`rotation.x` negativo abre). `fundo` e `fundoTampa` fecham a caixa, que é oca.
-- `estacao`: `estacao`, `tela`. A malha veio com buracos na torre e uma vala no piso: `blocoBaixo`, `blocoCima` e `pisoVala` tapam, e são criados pelo `tratar.py`.
+- `estacao`: `estacao`, `tela`. A malha veio com buracos na torre e uma vala no piso: `blocoBaixo`, `blocoCima` e `pisoVala` tapam, e são criados pelo `tratar.py`. O Tripo pintou o piso de marrom: `piso_verde` repinta de verde-água e deixa a borda laranja.
 - `bug` é uma peça só: anima com pulo, esticada e balanço.
 
 ### Visual
