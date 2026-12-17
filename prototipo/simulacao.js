@@ -80,9 +80,10 @@ export function criarSimulacao() {
         r.carga = null
         const de = [3.9, 0.9, r.z]
         if (c.tipo === 'podre') {
-          s.quarentena++; s.lixeiraAbertaAte = s.agora + 1.6
+          const v = 0.9 // a viagem dura 1 / v segundos: a tampa espera a caixa chegar e fecha meio segundo depois
+          s.lixeiraAbertaAte = s.agora + 1 / v + 0.5
           avisar('3 tentativas, foi para a quarentena', 3.5)
-          s.voando.push({ caixa: c, de, para: CAMINHO.quarentena, t: 0, v: 0.9, arco: 1.6 })
+          s.voando.push({ caixa: c, de, para: CAMINHO.quarentena, t: 0, v, arco: 1.6, fim: () => s.quarentena++ })
         } else if (c.tipo === 'duplicado' && cobrados.has(c.id)) {
           avisar('Repetido: já foi cobrado, ignorado')
           s.voando.push({ caixa: c, de, para: [3.9, 2.6, r.z], t: 0, v: 1.8, arco: 0, some: true })

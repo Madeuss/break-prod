@@ -17,7 +17,7 @@ from scipy.spatial import ConvexHull, cKDTree
 COR_CONTORNO = "33291F"
 COR_TELA = "17202B"
 CREME_LAB = np.array([88.1, -0.7, 15.2])  # creme do robô, referência das outras peças
-ROXO_LAB = np.array([64.0, 20.9, -23.2])  # #AD90C5, roxo das referências da quarentena
+ROXO_LAB = np.array([64.3, 20.2, -30.1])  # #A592D2: sob a luz quente da cena aparece perto de #AD90C5, o roxo das referências
 
 
 def linear(hexa):

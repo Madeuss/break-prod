@@ -79,7 +79,7 @@ Todos: altura de 1 metro, frente para +z, GLB. Sem rig: os movimentos são feito
 
 ### Visual
 
-Cartoon com contorno escuro, peças gordinhas, poucos detalhes. Creme `#EFE6D2`, verde-água `#7EB1A5`, laranja `#E87B2E`, marrom `#8A6240`, telas `#17202B` com luz `#6FE3F0`, contorno `#33291F`. **Roxo `#9B7CC0` é reservado para o que é "podre"**: bug, caixa ruim e quarentena. Nos modelos do Tripo, o tom médio do roxo é `#AD90C5`, aplicado por `igualar_roxo`. Sem logotipo do Kafka nos modelos, é marca da Apache.
+Cartoon com contorno escuro, peças gordinhas, poucos detalhes. Creme `#EFE6D2`, verde-água `#7EB1A5`, laranja `#E87B2E`, marrom `#8A6240`, telas `#17202B` com luz `#6FE3F0`, contorno `#33291F`. **Roxo `#9B7CC0` é reservado para o que é "podre"**: bug, caixa ruim e quarentena. Nos modelos do Tripo, `igualar_roxo` leva o tom médio para `#A592D2`, que sob a luz quente da cena aparece perto de `#AD90C5`, o roxo das referências. Sem logotipo do Kafka nos modelos, é marca da Apache.
 
 ## Tripo
 
