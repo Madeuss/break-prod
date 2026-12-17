@@ -191,6 +191,28 @@ def corrigir_emendas(malha, img):
     return img[i[0], i[1]]
 
 
+def pintar(malha, faces, cor, dentro):
+    """Repinta na textura os pontos das faces em que dentro(posições 3D) é verdadeiro. Devolve outra malha."""
+    img = textura(malha)
+    h, w = img.shape[:2]
+    for f in malha.faces[faces]:
+        px = np.c_[np.array(malha.visual.uv)[f, 0] * w, (1 - np.array(malha.visual.uv)[f, 1]) * h] - 0.5
+        x0, y0 = np.maximum(np.floor(px.min(0)).astype(int) - 1, 0)
+        x1, y1 = np.minimum(np.ceil(px.max(0)).astype(int) + 2, [w, h])
+        xs, ys = np.meshgrid(np.arange(x0, x1), np.arange(y0, y1))
+        base = np.c_[px, np.ones(3)].T
+        if abs(np.linalg.det(base)) < 1e-9:
+            continue
+        b = np.linalg.solve(base, np.stack([xs.ravel(), ys.ravel(), np.ones(xs.size)]))
+        ok = (b > -0.02).all(0)
+        ok[ok] = dentro(b[:, ok].T @ malha.vertices[f])
+        img[ys.ravel()[ok], xs.ravel()[ok]] = list(bytes.fromhex(cor))
+    material = malha.visual.material.copy()
+    material.baseColorTexture = Image.fromarray(img)
+    return trimesh.Trimesh(malha.vertices, malha.faces, vertex_normals=malha.vertex_normals, process=False,
+                           visual=trimesh.visual.TextureVisuals(uv=np.array(malha.visual.uv), material=material))
+
+
 def igualar_creme(img, alvo=CREME_LAB):
     lab = cv2.cvtColor(img.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
     p = np.clip((lab[..., 0] - 76) / 8, 0, 1) * np.clip((14 - np.abs(lab[..., 1])) / 6, 0, 1) * np.clip((lab[..., 2] - 2) / 5, 0, 1)

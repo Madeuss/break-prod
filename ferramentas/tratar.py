@@ -4,10 +4,11 @@ Robô, loja, quarentena e estação já foram validados. kafka e bug são um pon
 partida: confira o resultado na primeira vez e ajuste a função da peça."""
 import sys
 from pathlib import Path
+from scipy.spatial import ConvexHull
 import networkx as nx
 import numpy as np
 import trimesh
-from nucleo import COR_CREME, COR_TELA, achar_tela, bloco, componentes, fechar_abertura, montar, soldar, tampao
+from nucleo import COR_CREME, COR_TELA, achar_tela, bloco, componentes, fechar_abertura, montar, pintar, soldar, tampao
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -87,6 +88,23 @@ def fundos_quarentena(t, nos):
                 fundoTampa=("tampa", tampao(s, cima, linha + 0.008, False), COR_TELA))
 
 
+VERDE_ESTACAO = "7CA194"  # o das cantoneiras
+
+
+def piso_verde(t, borda=0.018):
+    """O Tripo pintou o piso de marrom. No desenho ele é verde-água, com uma borda laranja fina."""
+    s = soldar(t)
+    v = lambda q: s.vertices[np.unique(s.faces[q])]
+    alt, piso = np.ptp(s.bounds[:, 1]), s.bounds[0, 1]
+    # a base é a peça mais larga que começa acima do rodapé
+    base = max((q for q in componentes(s) if v(q)[:, 1].min() > piso + 0.02 * alt), key=lambda q: np.ptp(v(q)[:, 0]))
+    topo = v(base)
+    topo = topo[topo[:, 1] > topo[:, 1].max() - 0.003 * alt][:, [0, 2]]
+    lados = ConvexHull(topo).equations  # distância até a beira do topo, negativa para dentro
+    dentro = lambda p: (p[:, [0, 2]] @ lados[:, :2].T + lados[:, 2]).max(1) < -borda
+    return pintar(t, base[s.face_normals[base][:, 1] > 0.7], VERDE_ESTACAO, dentro)
+
+
 def dentro_da_vala(t):
     """Faces da vala que existe no piso da estação, na frente da torre (ver blocos_estacao)."""
     c = t.triangles_center
@@ -104,10 +122,10 @@ def blocos_estacao(t, nos):
     v = lambda q: s.vertices[np.unique(s.faces[q])]
     # a torre é a peça mais alta que vai da base ao topo
     torre = max(componentes(s), key=lambda q: np.ptp(v(q)[:, 1]))
-    # o piso tem uma vala na frente da torre, com 0,09 de fundo: a placa cobre na cor do piso pintado
+    # o piso tem uma vala na frente da torre, com 0,09 de fundo: a placa cobre na cor do piso
     vala = trimesh.creation.box(bounds=[[-0.303, y(0.12), -0.16], [0.303, y(0.1375), -0.012]])
     vala = trimesh.Trimesh(vala.triangles.reshape(-1, 3), np.arange(36).reshape(-1, 3), process=False)
-    return dict(pisoVala=("estacao", vala, "A16C47"),
+    return dict(pisoVala=("estacao", vala, VERDE_ESTACAO),
                 blocoBaixo=("estacao", bloco(s, torre, y(0.26), y(0.09), y(0.30), 0.300, -0.113, -0.395), COR_CREME),
                 blocoCima=("estacao", bloco(s, torre, y(0.26), y(0.78), y(0.905), 0.290, -0.113, -0.398), COR_CREME))
 
@@ -117,7 +135,7 @@ PECAS = {
     "loja": dict(separar=so_tela("loja", (0.6, 0.85)), telas=("tela",)),
     "kafka": dict(separar=so_tela("kafka", (0.5, 0.9)), telas=("tela",)),
     "estacao": dict(separar=so_tela("estacao", (0.6, 0.95)), telas=("tela",), giro=-90, tampoes=blocos_estacao,
-                    sem_contorno=dentro_da_vala),
+                    sem_contorno=dentro_da_vala, preparar=piso_verde),
     "quarentena": dict(separar=quarentena, telas=("tela",), giro=-90, tampoes=fundos_quarentena,
                        roxo=True, preparar=fechar_dobradicas,
                        cores=dict(dobradicas="856AA1")),
