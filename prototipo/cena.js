@@ -1,0 +1,237 @@
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { criarSimulacao, FAIXAS } from './simulacao.js'
+
+const CORES = { creme: '#e9dfc8', teal: '#7eb1a5', laranja: '#e87b2e', escuro: '#39424d', tela: '#17202b', luz: '#6fe3f0', roxo: '#9b7cc0', caixa: '#d9a35c' }
+const $ = (id) => document.getElementById(id)
+const render = new T.WebGLRenderer({ antialias: true })
+render.setPixelRatio(Math.min(devicePixelRatio, 2))
+render.shadowMap.enabled = true
+render.shadowMap.type = T.PCFSoftShadowMap
+document.body.prepend(render.domElement)
+
+const cena = new T.Scene()
+cena.background = new T.Color('#e6ebe6')
+const camera = new T.PerspectiveCamera(30, 1, 0.1, 100)
+const orbita = new OrbitControls(camera, render.domElement)
+orbita.enablePan = false
+orbita.maxPolarAngle = 1.35
+orbita.target.set(-0.2, 0.4, 0.8)
+cena.add(new T.HemisphereLight('#ffffff', '#c9bda8', 2.1))
+const sol = new T.DirectionalLight('#fff3df', 2.2)
+sol.position.set(5, 12, 8)
+sol.castShadow = true
+sol.shadow.mapSize.set(2048, 2048)
+sol.shadow.normalBias = 0.02
+Object.assign(sol.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12 })
+cena.add(sol)
+
+const material = (cor) => new T.MeshStandardMaterial({ color: cor, roughness: 0.8 })
+function bloco(w, h, d, cor, x, y, z, pai = cena) {
+  const m = new T.Mesh(new T.BoxGeometry(w, h, d), material(cor))
+  m.position.set(x, y, z)
+  m.castShadow = m.receiveShadow = true
+  pai.add(m)
+  return m
+}
+const chao = new T.Mesh(new T.CylinderGeometry(11.5, 11.5, 0.5, 64), material('#d3dccf'))
+chao.position.y = -0.25
+chao.receiveShadow = true
+cena.add(chao)
+
+// ---------- telas desenhadas em código ----------
+function tela(larg, alt, desenhar) {
+  const c = Object.assign(document.createElement('canvas'), { width: larg, height: alt })
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  tex.flipY = false // convenção de UV do glTF
+  let antes
+  const mat = new T.MeshBasicMaterial({ map: tex })
+  mat.mostrar = (...v) => {
+    if (antes === v.join()) return
+    antes = v.join()
+    const x = c.getContext('2d')
+    x.fillStyle = CORES.tela
+    x.fillRect(0, 0, larg, alt)
+    x.fillStyle = x.strokeStyle = CORES.luz
+    x.textAlign = 'center'
+    x.lineCap = 'round'
+    desenhar(x, ...v)
+    tex.needsUpdate = true
+  }
+  return mat
+}
+const texto = (x, t, px, y, larg) => { x.font = `bold ${px}px system-ui`; x.fillText(t, larg / 2, y) }
+const rosto = tela.bind(null, 512, 340, (x, humor) => {
+  if (humor === 'caido') x.strokeStyle = '#ff7a6b'
+  x.lineWidth = 20
+  for (const X of [160, 352]) {
+    x.beginPath()
+    if (humor === 'caido') { x.moveTo(X - 34, 115); x.lineTo(X + 34, 183); x.moveTo(X + 34, 115); x.lineTo(X - 34, 183); x.stroke() }
+    else { x.ellipse(X, 150, 32, humor === 'panico' ? 54 : humor === 'piscando' ? 5 : 44, 0, 0, 7); x.fill() }
+  }
+  x.beginPath()
+  if (humor === 'caido') { x.moveTo(216, 255); x.quadraticCurveTo(256, 225, 296, 255) }
+  else if (humor === 'panico') x.ellipse(256, 245, 16, 20, 0, 0, 7)
+  else x.arc(256, 215, 36, 0.3, 2.84)
+  x.stroke()
+})
+const numero = tela.bind(null, 512, 300, (x, t) => texto(x, t, 200, 222, 512))
+const painel = tela.bind(null, 1024, 476, (x, a, b) => { texto(x, a, 230, 265, 1024); texto(x, b, 90, 395, 1024) })
+
+// ---------- modelos ----------
+const loader = new GLTFLoader()
+async function modelo(nome) {
+  try {
+    const { scene } = await loader.loadAsync(`../assets/modelos/${nome}.glb`)
+    scene.traverse((o) => { if (o.isMesh && !o.name.startsWith('contorno')) o.castShadow = o.receiveShadow = true })
+    return scene
+  } catch { return null } // peça ainda não gerada: entra um bloco no lugar
+}
+const [mRobo, mLoja, mBanco, mKafka, mEstacao, mQuarentena, mBug] =
+  await Promise.all(['robo', 'loja', 'banco', 'kafka', 'estacao', 'quarentena', 'bug'].map(modelo))
+
+function por(obj, x, z, escala, giro) { obj.position.set(x, 0, z); obj.scale.setScalar(escala); obj.rotation.y = giro; cena.add(obj); return obj }
+
+const tLoja = painel(), tBanco = painel(), tKafka = painel(), tQuar = numero()
+por(mLoja, -8, 0.2, 3, 1.05).getObjectByName('tela').material = tLoja
+por(mBanco, 7.1, 0, 2.3, -0.75).getObjectByName('tela').material = tBanco
+const luzes = ['luz1', 'luz2', 'luz3'].map((n) => (mBanco.getObjectByName(n).material = new T.MeshBasicMaterial()))
+
+if (mKafka) {
+  // largura do modelo alinhada com as três esteiras; a saída olha para +x
+  const tam = new T.Box3().setFromObject(mKafka).getSize(new T.Vector3())
+  por(mKafka, -4.4, 0, 8.2 / tam.x, Math.PI / 2)
+  const t = mKafka.getObjectByName('tela'); if (t) t.material = tKafka
+} else {
+  bloco(1.8, 1.5, 7, CORES.creme, -4.4, 0.75, 0)
+  bloco(2, 0.35, 7.2, CORES.teal, -4.4, 1.65, 0)
+  for (const z of FAIXAS) { bloco(0.1, 1.05, 1.15, CORES.laranja, -3.46, 0.52, z); bloco(0.12, 0.9, 0.95, CORES.tela, -3.44, 0.45, z) }
+  const p = new T.Mesh(new T.PlaneGeometry(2.6, 1.2), tKafka)
+  p.geometry.attributes.uv.array.forEach((v, i, a) => { if (i % 2) a[i] = 1 - v })
+  p.position.set(-3.6, 2.5, 0); p.rotation.y = Math.PI / 2
+  bloco(0.12, 1.4, 2.8, CORES.teal, -3.68, 2.5, 0)
+  cena.add(p)
+}
+for (const z of FAIXAS) {
+  bloco(5.8, 0.2, 1, CORES.creme, -0.4, 0.1, z)
+  bloco(5.8, 0.04, 0.8, CORES.escuro, -0.4, 0.22, z)
+}
+let tampa
+if (mQuarentena) {
+  por(mQuarentena, 0.4, 5.5, 1.5, 0)
+  tampa = mQuarentena.getObjectByName('tampa')
+  const t = mQuarentena.getObjectByName('tela'); if (t) t.material = tQuar
+} else {
+  bloco(1.6, 0.8, 1, CORES.roxo, 0.4, 0.45, 5.5)
+  const eixo = new T.Group(); eixo.position.set(0.4, 0.87, 5); cena.add(eixo)
+  bloco(1.75, 0.2, 1.15, CORES.creme, 0, 0.1, 0.5, eixo)
+  tampa = eixo
+}
+for (const z of FAIXAS) {
+  if (mEstacao) por(mEstacao.clone(true), 5, z, 1.5, -Math.PI / 2)
+  else { const b = new T.Mesh(new T.CylinderGeometry(0.62, 0.7, 0.1, 32), material(CORES.teal)); b.position.set(3.3, 0.05, z); b.receiveShadow = true; cena.add(b) }
+}
+const bug = mBug ?? new T.Group()
+if (!mBug) { bloco(0.5, 0.6, 0.45, CORES.roxo, 0, 0.35, 0, bug) }
+bug.visible = false
+cena.add(bug)
+if (mBug) bug.scale.setScalar(0.9)
+
+const robos = FAIXAS.map((z, i) => {
+  const eixo = new T.Group(), corpo = mRobo.clone(true)
+  eixo.add(corpo)
+  eixo.scale.setScalar(1.35)
+  const no = (n) => corpo.getObjectByName(n)
+  const r = { eixo, corpo, rosto: rosto(), num: numero(), cabeca: no('cabeca'), visor: no('visor'), bE: no('bracoE'), bD: no('bracoD'), pE: no('pernaE'), pD: no('pernaD'), giro: -Math.PI / 2 }
+  r.visor.material = r.rosto
+  no('telaMochila').material = r.num
+  r.num.mostrar(i + 1)
+  r.caixa = new T.Mesh(new T.BoxGeometry(0.28, 0.28, 0.28), material(CORES.caixa))
+  r.caixa.position.set(0, 0.38, 0.36)
+  r.caixa.castShadow = true
+  corpo.add(r.caixa)
+  cena.add(eixo)
+  return r
+})
+
+// ---------- caixas: um InstancedMesh só, para aguentar centenas ----------
+const MAX = 400
+const caixas = new T.InstancedMesh(new T.BoxGeometry(0.4, 0.38, 0.4), material('#ffffff'), MAX)
+caixas.castShadow = caixas.receiveShadow = true
+caixas.frustumCulled = false
+cena.add(caixas)
+const corDe = { normal: new T.Color(CORES.caixa), podre: new T.Color(CORES.roxo), duplicado: new T.Color(CORES.teal) }
+const aux = new T.Object3D()
+
+const sim = criarSimulacao()
+for (const a of ['consumer', 'pico', 'podre', 'duplicar']) $(a).onclick = sim.acoes[a]
+
+const suave = (a, b, dt, v = 10) => a + (b - a) * Math.min(1, dt * v)
+function atualizar(dt) {
+  sim.passo(dt)
+  let n = 0
+  const por1 = (c, x, y, z, e = 1) => {
+    if (n >= MAX) return
+    aux.position.set(x, y, z); aux.scale.setScalar(e); aux.updateMatrix()
+    caixas.setMatrixAt(n, aux.matrix); caixas.setColorAt(n++, corDe[c.tipo])
+  }
+  sim.filas.forEach((f, i) => f.forEach((c) => por1(c, c.x, c.y, FAIXAS[i])))
+  for (const v of sim.voando) {
+    const p = (k) => v.de[k] + (v.para[k] - v.de[k]) * v.t
+    por1(v.caixa, p(0), p(1) + v.arco * 4 * v.t * (1 - v.t), p(2), v.some ? 1 - v.t : 1)
+  }
+  caixas.count = n
+  caixas.instanceMatrix.needsUpdate = true
+  if (caixas.instanceColor) caixas.instanceColor.needsUpdate = true
+
+  const t = sim.agora, total = sim.total()
+  sim.robos.forEach((e, i) => {
+    const r = robos[i], carrega = !!e.carga, podre = e.carga?.tipo === 'podre'
+    const panico = !e.caido && !carrega && sim.filas[i].length > 16
+    r.eixo.position.set(3.3 + (podre ? Math.sin(t * 45) * 0.04 : 0), 0, e.z)
+    // de frente para a esteira; com a caixa na mão, vira um pouco para a câmera
+    r.giro = suave(r.giro, carrega ? 0.5 : -0.75, dt, 9)
+    r.eixo.rotation.y = r.giro
+    r.corpo.rotation.z = -1.45 * e.tombo
+    r.corpo.position.y = 0.235 * e.tombo
+    const passo = e.andando ? Math.sin(t * 16) * 0.6 : 0
+    r.pE.rotation.x = suave(r.pE.rotation.x, passo, dt, 20)
+    r.pD.rotation.x = suave(r.pD.rotation.x, -passo, dt, 20)
+    const bx = carrega ? -1.15 : -passo * 0.6, bz = panico ? 1.9 + Math.sin(t * 14) * 0.25 : 0
+    r.bE.rotation.x = suave(r.bE.rotation.x, bx, dt); r.bD.rotation.x = suave(r.bD.rotation.x, carrega ? bx : -bx, dt)
+    r.bE.rotation.z = suave(r.bE.rotation.z, bz, dt); r.bD.rotation.z = suave(r.bD.rotation.z, -bz, dt)
+    r.rosto.mostrar(e.caido ? 'caido' : panico || podre ? 'panico' : (t + i * 1.3) % 4 < 0.12 ? 'piscando' : 'feliz')
+    r.caixa.visible = carrega
+    if (carrega) r.caixa.material.color.copy(corDe[e.carga.tipo])
+  })
+  const aberta = t < sim.lixeiraAbertaAte
+  tampa.rotation.x = suave(tampa.rotation.x, aberta ? -1.1 : 0, dt, 8)
+  const resto = sim.lixeiraAbertaAte + 3 - t // depois que a tampa fecha, o bug sai e corre
+  bug.visible = resto > 0 && resto < 3
+  if (bug.visible) { const k = 1 - resto / 3; bug.position.set(1.6 + k * 7, Math.abs(Math.sin(t * 12)) * 0.25, 5.9); bug.rotation.y = 1.1; bug.rotation.z = Math.sin(t * 12) * 0.12 }
+
+  tLoja.mostrar('loja', 'pedidos'); tKafka.mostrar(total + ' mil', 'na fila'); tBanco.mostrar(sim.processados, 'gravados'); tQuar.mostrar(sim.quarentena)
+  const caidos = sim.robos.filter((r) => r.caido).length
+  luzes.forEach((m, i) => m.color.set(caidos > i ? '#ff7a6b' : total > 20 ? '#ffd166' : '#7be38b'))
+  $('estado').textContent = sim.estado()
+  $('pontos').textContent = `${sim.pontos} pts`
+}
+
+function tamanho() {
+  render.setSize(innerWidth, innerHeight)
+  camera.aspect = innerWidth / innerHeight
+  const dist = Math.max(21, 32 / camera.aspect)
+  camera.position.set(0.36, 0.56, 0.75).normalize().multiplyScalar(dist).add(orbita.target)
+  camera.updateProjectionMatrix()
+}
+addEventListener('resize', tamanho)
+tamanho()
+
+const relogio = new T.Clock()
+const manual = new URLSearchParams(location.search).has('manual') // ?manual: avança só por window.avancar(segundos)
+const quadro = () => { orbita.update(); render.render(cena, camera) }
+window.avancar = (seg) => { for (let i = 0; i < seg * 30; i++) atualizar(1 / 30); quadro(); return sim.estado() }
+if (!manual) render.setAnimationLoop(() => { atualizar(Math.min(0.05, relogio.getDelta())); quadro() })
+window.pronto = true

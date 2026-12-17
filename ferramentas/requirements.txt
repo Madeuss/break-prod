@@ -1,0 +1,6 @@
+trimesh>=4.5
+numpy
+scipy
+networkx
+opencv-python-headless
+pillow
