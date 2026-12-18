@@ -26,12 +26,16 @@ def linear(hexa):
     return [int(round(255 * f(c))) for c in bytes.fromhex(hexa)] + [255]
 
 
-def carregar(caminho):
-    """Abre o GLB. O MCP do Tripo exporta com meshopt, que o trimesh não lê: decodifica uma cópia temporária."""
+def carregar(caminho, sem_contorno=False):
+    """Abre o GLB. O MCP do Tripo exporta com meshopt, que o trimesh não lê: decodifica uma cópia temporária.
+    sem_contorno: deixa de fora os nós contorno_* de um modelo pronto, que são do avesso de propósito."""
     dados = Path(caminho).read_bytes()
     cabecalho = json.loads(dados[20:20 + struct.unpack("<I", dados[12:16])[0]])
     if "EXT_meshopt_compression" not in cabecalho.get("extensionsUsed", []):
-        return trimesh.load(caminho).to_geometry()
+        cena = trimesh.load(caminho)
+        if sem_contorno and isinstance(cena, trimesh.Scene):
+            cena.delete_geometry([g for g in cena.geometry if g.startswith("contorno_")])
+        return cena.to_geometry()
     npx = shutil.which("npx")
     if not npx:
         raise SystemExit(f"{caminho} usa EXT_meshopt_compression: instale o Node.js para decodificar com gltf-transform")

@@ -17,7 +17,7 @@ const camera = new T.PerspectiveCamera(30, 1, 0.1, 100)
 const orbita = new OrbitControls(camera, render.domElement)
 orbita.enablePan = false
 orbita.maxPolarAngle = 1.35
-orbita.target.set(-0.2, 0.4, 0.8)
+orbita.target.set(-1.2, 1, 1.4)
 cena.add(new T.HemisphereLight('#ffffff', '#c9bda8', 2.1))
 const sol = new T.DirectionalLight('#fff3df', 2.2)
 sol.position.set(5, 12, 8)
@@ -95,28 +95,21 @@ const [mRobo, mLoja, mBanco, mKafka, mEstacao, mQuarentena, mBug] =
 function por(obj, x, z, escala, giro) { obj.position.set(x, 0, z); obj.scale.setScalar(escala); obj.rotation.y = giro; cena.add(obj); return obj }
 
 const tLoja = painel(), tBanco = painel(), tKafka = painel(), tQuar = numero()
-por(mLoja, -8, 0.2, 3, 1.05).getObjectByName('tela').material = tLoja
+// a loja fica ao lado da central, com a porta virada para o jogo
+por(mLoja, -6.4, 7, 3, Math.PI / 2).getObjectByName('tela').material = tLoja
 por(mBanco, 7.1, 0, 2.3, -0.75).getObjectByName('tela').material = tBanco
 const luzes = ['luz1', 'luz2', 'luz3'].map((n) => (mBanco.getObjectByName(n).material = new T.MeshBasicMaterial()))
 
-if (mKafka) {
-  // largura do modelo alinhada com as três esteiras; a saída olha para +x
-  const tam = new T.Box3().setFromObject(mKafka).getSize(new T.Vector3())
-  por(mKafka, -4.4, 0, 8.2 / tam.x, Math.PI / 2)
-  const t = mKafka.getObjectByName('tela'); if (t) t.material = tKafka
-} else {
-  bloco(1.8, 1.5, 7, CORES.creme, -4.4, 0.75, 0)
-  bloco(2, 0.35, 7.2, CORES.teal, -4.4, 1.65, 0)
-  for (const z of FAIXAS) { bloco(0.1, 1.05, 1.15, CORES.laranja, -3.46, 0.52, z); bloco(0.12, 0.9, 0.95, CORES.tela, -3.44, 0.45, z) }
-  const p = new T.Mesh(new T.PlaneGeometry(2.6, 1.2), tKafka)
-  p.geometry.attributes.uv.array.forEach((v, i, a) => { if (i % 2) a[i] = 1 - v })
-  p.position.set(-3.6, 2.5, 0); p.rotation.y = Math.PI / 2
-  bloco(0.12, 1.4, 2.8, CORES.teal, -3.68, 2.5, 0)
-  cena.add(p)
-}
+// central: as três portas da frente, a 2,4 m uma da outra, olham para +x e ficam na ponta das esteiras.
+// No modelo, as portas estão a 0,274 uma da outra e o túnel vai de z 0,33 (boca) a 0,04 (fundo).
+const KAFKA = { x: -6.2, escala: 2.4 / 0.274 }
+por(mKafka, KAFKA.x, 0, KAFKA.escala, Math.PI / 2).getObjectByName('tela').material = tKafka
+// as esteiras começam no fundo dos túneis: a caixa sai de dentro da central
+const ESTEIRA = { de: KAFKA.x + 0.05 * KAFKA.escala, ate: 2.5 }
 for (const z of FAIXAS) {
-  bloco(5.8, 0.2, 1, CORES.creme, -0.4, 0.1, z)
-  bloco(5.8, 0.04, 0.8, CORES.escuro, -0.4, 0.22, z)
+  const c = ESTEIRA.ate - ESTEIRA.de, x = (ESTEIRA.de + ESTEIRA.ate) / 2
+  bloco(c, 0.2, 1, CORES.creme, x, 0.1, z)
+  bloco(c, 0.04, 0.8, CORES.escuro, x, 0.22, z)
 }
 let tampa
 if (mQuarentena) {
@@ -141,6 +134,7 @@ if (!mBug) { bloco(0.5, 0.6, 0.45, CORES.roxo, 0, 0.35, 0, bug) }
 bug.visible = false
 cena.add(bug)
 if (mBug) bug.scale.setScalar(0.9)
+const BUG = { de: [1.6, 5.2], ate: [5.6, 3.2] } // x e z do começo e do fim da corrida
 
 const robos = FAIXAS.map((z, i) => {
   const eixo = new T.Group(), corpo = mRobo.clone(true)
@@ -219,7 +213,11 @@ function atualizar(dt) {
   tampa.rotation.x = suave(tampa.rotation.x, aberta ? -1.1 : 0, dt, 8)
   const resto = sim.lixeiraAbertaAte + 3 - t // depois que a tampa fecha, o bug sai e corre
   bug.visible = sim.quarentena > 0 && resto > 0 && resto < 3 // só depois que uma mensagem podre entrou
-  if (bug.visible) { const k = 1 - resto / 3; bug.position.set(1.6 + k * 7, Math.abs(Math.sin(t * 12)) * 0.25, 5.2); bug.rotation.y = 1.1; bug.rotation.z = Math.sin(t * 12) * 0.12 }
+  if (bug.visible) { // corre na diagonal até o vão entre as estações e o banco, longe dos botões
+    const k = 1 - resto / 3
+    bug.position.set(T.MathUtils.lerp(BUG.de[0], BUG.ate[0], k), Math.abs(Math.sin(t * 12)) * 0.25, T.MathUtils.lerp(BUG.de[1], BUG.ate[1], k))
+    bug.rotation.y = Math.atan2(BUG.ate[0] - BUG.de[0], BUG.ate[1] - BUG.de[1]); bug.rotation.z = Math.sin(t * 12) * 0.12
+  }
 
   tLoja.mostrar('loja', 'pedidos'); tKafka.mostrar(total + ' mil', 'na fila'); tBanco.mostrar(sim.processados, 'gravados'); tQuar.mostrar(sim.quarentena)
   const caidos = sim.robos.filter((r) => r.caido).length
@@ -229,14 +227,14 @@ function atualizar(dt) {
 }
 
 // ?vista=cima e ?vista=perto abrem com outra câmera, para conferir a cena
-const VISTAS = { cima: { alvo: [0.6, 0, 0.6], de: [0.02, 1, 0.12], dist: 24 }, perto: { alvo: [3.4, 0.8, 0.6], de: [-0.55, 0.5, 0.9], dist: 9 } }
+const VISTAS = { cima: { alvo: [-1.4, 0, 1.6], de: [0.02, 1, 0.12], dist: 30 }, perto: { alvo: [3.4, 0.8, 0.6], de: [-0.55, 0.5, 0.9], dist: 9 } }
 const vista = VISTAS[new URLSearchParams(location.search).get('vista')]
 if (vista) orbita.target.set(...vista.alvo)
 
 function tamanho() {
   render.setSize(innerWidth, innerHeight)
   camera.aspect = innerWidth / innerHeight
-  const dist = vista?.dist ?? Math.max(21, 32 / camera.aspect)
+  const dist = vista?.dist ?? Math.max(25, 40 / camera.aspect)
   camera.position.set(...(vista?.de ?? [0.36, 0.56, 0.75])).normalize().multiplyScalar(dist).add(orbita.target)
   camera.updateProjectionMatrix()
 }

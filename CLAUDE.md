@@ -25,7 +25,7 @@ Converse em português do Brasil. Código e README público em inglês; textos d
 ## O que já existe
 
 ```
-assets/modelos/       robo.glb, loja.glb, banco.glb, quarentena.glb, estacao.glb (prontos)
+assets/modelos/       robo.glb, loja.glb, banco.glb, kafka.glb, quarentena.glb, estacao.glb, bug.glb (prontos)
 assets/referencias/   quatro vistas aprovadas de cada peça (frente, esquerda, costas, direita)
 assets/tripo/<peca>/  malha.glb e textura.glb como saíram do Tripo
 ferramentas/          inspecionar.py, tratar.py, banco.py, nucleo.py
@@ -39,7 +39,7 @@ python3 -m http.server 8000
 # abrir http://localhost:8000/prototipo/
 ```
 
-Ele carrega `kafka.glb` sozinho quando existir em `assets/modelos/`. Até lá mostra blocos no lugar, e o erro 404 no console é esperado. Posição e escala da central são estimativas: ajuste em `cena.js` quando o modelo chegar. O bug só aparece depois que uma mensagem podre entra na quarentena, e corre a partir dela.
+A central fica na ponta das esteiras, com as três portas da frente viradas para elas: a escala (`KAFKA` em `cena.js`) é a que põe as portas a 2,4 m uma da outra, como as partições. As esteiras começam no fundo dos túneis. A caixa sai da porta da loja, que fica ao lado da central, entra pela parede dela e reaparece no fundo do túnel da sua partição (`CAMINHO` e `SAIDA` em `simulacao.js`). O bug só aparece depois que uma mensagem podre entra na quarentena e corre na diagonal até o vão entre as estações e o banco.
 
 Cada robô trabalha em pé na base da sua estação, de costas para a torre. Quando assume outra partição ele anda até a outra base e a estação fica parada. O robô derrubado cai no vão entre as esteiras, para deixar a base livre.
 
@@ -60,7 +60,7 @@ Cada robô trabalha em pé na base da sua estação, de costas para a torre. Qua
 | `robo` | Tripo P2.0 | Quad | 10000 | 2K | Pronto, 20.570 triângulos |
 | `loja` | Tripo P2.0 | Quad | 6000 | 2K | Pronta, 11.092 triângulos |
 | `banco` | Código (`banco.py`) | Triângulo | não se aplica | em código | Pronto, 8.992 triângulos |
-| `kafka` (central) | Tripo P2.0 | Quad | 6000 | 2K | Imagens prontas, gerar |
+| `kafka` (central) | Tripo P2.0 | Quad | 6000 | 2K | Pronta, 10.462 triângulos |
 | `bug` | Tripo P2.0 | Quad | 4000 | 2K | Pronto, 8.828 triângulos |
 | `estacao` (recarga) | Tripo P2.0 | Quad | 4000 | 2K | Pronta, 7.878 triângulos |
 | `quarentena` (DLQ) | Tripo P2.0 | Quad | 4000 | 2K | Pronta, 7.751 triângulos |
@@ -78,6 +78,7 @@ Todos: altura de 1 metro, frente para +z, GLB. Sem rig: os movimentos são feito
 - `banco`: `banco`, `tela`, `fenda`, `luz1`, `luz2`, `luz3`.
 - `quarentena`: `corpo`, `tela`, `dobradicas` e `tampa`, que gira no eixo das dobradiças (`rotation.x` negativo abre). `fundo` e `fundoTampa` fecham a caixa, que é oca.
 - `estacao`: `estacao`, `tela`. A malha veio com buracos na torre e uma vala no piso: `blocoBaixo`, `blocoCima` e `pisoVala` tapam, e são criados pelo `tratar.py`. O Tripo pintou o piso de marrom: `piso_verde` repinta de verde-água e deixa a borda laranja.
+- `kafka`: `kafka`, `tela`, `tunel1`, `tunel2`, `tunel3` e `faixaPorta`. As portas da frente vieram como buracos numa base oca, e por elas se via o outro lado: `tuneis_kafka`, no `tratar.py`, põe atrás de cada uma um túnel escuro com as faces para dentro, encaixado na moldura. A de trás veio como placa pintada, com uma fresta embaixo que `faixaPorta` fecha.
 - `bug`: `bug` e `casco`, com o pivô no meio da área em que a carapaça encosta nas costas, para balançar. Anima com pulo, esticada e balanço. O Tripo projetou olhos e bochechas dos perfis também na frente: `rosto_bug`, no `tratar.py`, limpa os olhos fantasmas e redesenha as bochechas.
 
 ### Visual
@@ -149,7 +150,9 @@ python ferramentas/inspecionar.py assets/tripo/kafka/malha.glb
 python ferramentas/tratar.py kafka
 ```
 
-`tratar.py` iguala o creme, corrige o preto que vaza nas emendas, separa telas e partes móveis em nós e cria o contorno. Robô, loja, banco, quarentena, estação e bug foram validados. A configuração de `kafka` é um palpite escrito antes do modelo existir: confira se a `tela` saiu certa e ajuste a função da peça. Se a textura projetar detalhes das vistas de lado na frente, como no bug, conserte com `retocar`.
+`inspecionar.py` também roda no modelo pronto (`assets/modelos/<peca>.glb`), sem contar o contorno, que é do avesso de propósito: depois de tapar buracos, rode de novo.
+
+`tratar.py` iguala o creme, corrige o preto que vaza nas emendas, separa telas e partes móveis em nós e cria o contorno. Todas as peças foram validadas. As funções de cada peça usam medidas da malha atual: se gerar outra, meça de novo. Se a textura projetar detalhes das vistas de lado na frente, como no bug, conserte com `retocar`.
 
 ## O jogo
 

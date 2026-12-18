@@ -1,14 +1,15 @@
 """Uso: python ferramentas/inspecionar.py arquivo.glb
-Rode na malha cinza ANTES de pagar pela textura."""
+Rode na malha cinza ANTES de pagar pela textura, e no modelo pronto depois do tratar.py
+(o contorno fica de fora: ele é do avesso de propósito)."""
 import sys
 import numpy as np
 import trimesh
-from nucleo import buracos, carregar, componentes, do_mcp
+from nucleo import buracos, carregar, componentes, do_mcp, soldar
 
-m = carregar(sys.argv[1])
+m = carregar(sys.argv[1], sem_contorno=True)
 if do_mcp(sys.argv[1]):  # frente de +x para +z, para os nomes das vistas saírem certos
     m.apply_transform(trimesh.transformations.rotation_matrix(-np.pi / 2, [0, 1, 0]))
-p = componentes(m)
+p = componentes(soldar(m))  # soldado: no modelo pronto as emendas da textura separariam os pedaços
 tam = np.ptp(m.bounds, axis=0)
 print(f"triângulos: {len(m.faces)}\npedaços soltos: {len(p)}\nlargura x altura x profundidade: {tam.round(3)}")
 for q in p[:15]:

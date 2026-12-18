@@ -3,7 +3,9 @@
 export const FAIXAS = [-2.4, 0, 2.4] // posição z de cada partição
 export const FIM = 2.3 // onde o consumer pega a caixa
 export const POR_ANDAR = 11
-export const CAMINHO = { loja: [-6.6, 0.45, 0.6], kafka: [-3.6, 0.45, 0], banco: [6.1, 1.5, 0], quarentena: [0.4, 1.1, 5.4] }
+// a caixa sai da porta da loja, entra pela parede da central e reaparece no fundo do túnel da sua partição (x = SAIDA)
+export const CAMINHO = { loja: [-4.6, 0.45, 7], porCima: [-4, 1.8, 5.8], kafka: [-5.2, 0.9, 3.4], banco: [6.1, 1.5, 0], quarentena: [0.4, 1.1, 5.4] }
+export const SAIDA = -5.6
 
 export function criarSimulacao() {
   const s = {
@@ -18,8 +20,8 @@ export function criarSimulacao() {
 
   function enviar({ tipo = 'normal', id = ++chave, faixa = turno++ % 3 } = {}) {
     const caixa = { tipo, id }
-    s.voando.push({ caixa, de: CAMINHO.loja, para: [-3.1, 0.45, FAIXAS[faixa]], t: 0, v: 1.1, arco: 0,
-      fim: () => s.filas[faixa].push(Object.assign(caixa, { x: -3.1, y: 0.45 })) })
+    s.voando.push({ caixa, de: CAMINHO.loja, via: CAMINHO.porCima, para: CAMINHO.kafka, t: 0, v: 1.1, arco: 0,
+      fim: () => s.filas[faixa].push(Object.assign(caixa, { x: SAIDA, y: 0.45 })) })
   }
 
   s.acoes = {

@@ -1,7 +1,7 @@
 """Uso: python ferramentas/tratar.py <peca>
 Lê assets/tripo/<peca>/malha.glb e textura.glb, grava assets/modelos/<peca>.glb
-Robô, loja, quarentena e estação já foram validados. kafka é um ponto de
-partida: confira o resultado na primeira vez e ajuste a função da peça."""
+Todas as peças foram validadas. Se gerar uma malha nova, as medidas escritas
+nas funções da peça deixam de valer: meça de novo."""
 import sys
 from pathlib import Path
 from scipy.spatial import ConvexHull
@@ -9,7 +9,7 @@ import cv2
 import networkx as nx
 import numpy as np
 import trimesh
-from nucleo import COR_CREME, COR_TELA, achar_tela, bloco, componentes, fechar_abertura, montar, pintar, soldar, tampao, texels_3d
+from nucleo import COR_CREME, COR_TELA, achar_tela, bloco, componentes, fechar_abertura, montar, pintar, soldar, tampao, texels_3d, textura
 
 RAIZ = Path(__file__).resolve().parent.parent
 
@@ -198,10 +198,56 @@ def blocos_estacao(t, nos):
                 blocoCima=("estacao", bloco(s, torre, y(0.26), y(0.78), y(0.905), 0.290, -0.113, -0.398), COR_CREME))
 
 
+# Medidas desta malha da central, com a frente em +z: se gerar outra, meça de novo.
+PORTAS_KAFKA = ((-0.3567, -0.1868), (-0.0891, 0.0935), (0.1917, 0.3611))  # batentes de cada porta da frente, em x
+VERGA_KAFKA = 0.191  # altura da parte de baixo da verga
+BOCA_KAFKA = 0.33  # a moldura das portas vai de z 0,305 a 0,365: o túnel começa dentro dela
+PLACA_KAFKA = (-0.308, 0.018)  # placa que fecha a porta de trás: z e a altura em que ela começa
+
+
+def caixa_aberta(x0, x1, y0, y1, z0, z1):
+    """Piso, teto, duas paredes e o fundo (em z0), sem a frente. As faces olham para dentro."""
+    c = np.array([(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2])
+    v = np.array([[x, y, z] for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)])
+    tri = []
+    for a, b, d, e in ((0, 1, 3, 2), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)):
+        for p in ((a, b, d), (a, d, e)):
+            q = v[list(p)]
+            n = np.cross(q[1] - q[0], q[2] - q[0])
+            tri.append(q if n @ (c - q.mean(0)) > 0 else q[::-1])
+    tri = np.array(tri)
+    return trimesh.Trimesh(tri.reshape(-1, 3), np.arange(3 * len(tri)).reshape(-1, 3), process=False)
+
+
+def tuneis_kafka(t, nos):
+    """As portas da frente são buracos e a parte de baixo é oca: por elas se via o outro lado da peça.
+    Atrás de cada uma entra um túnel escuro, com 40% da profundidade da peça e uns 0,003 mais largo que os
+    batentes, para a borda ficar escondida na moldura. Atrás, uma faixa na cor da placa fecha a fresta
+    de 1,8 cm entre ela e o chão."""
+    s = soldar(t)
+    piso, fundo = s.bounds[0, 1], BOCA_KAFKA - 0.4 * np.ptp(s.bounds[:, 2])
+    pecas = {f"tunel{i + 1}": ("kafka", caixa_aberta(x0 - 0.003, x1 + 0.003, piso + 0.002, VERGA_KAFKA + 0.003, fundo, BOCA_KAFKA), COR_TELA)
+             for i, (x0, x1) in enumerate(PORTAS_KAFKA)}
+    # a cor da placa, lida na textura
+    z, y = PLACA_KAFKA
+    c, n = t.triangles_center, t.face_normals
+    placa = (abs(c[:, 2] - z) < 0.004) & (abs(c[:, 0]) < 0.15) & (c[:, 1] < 0.19) & (n[:, 2] < -0.9)
+    img = textura(t)
+    h, w = img.shape[:2]
+    uv = np.array(t.visual.uv)[t.faces[placa]].mean(1)
+    cor = np.median(img[((1 - uv[:, 1]) * h).astype(int).clip(0, h - 1), (uv[:, 0] * w).astype(int).clip(0, w - 1)], axis=0)
+    p = s.vertices[np.unique(s.faces[placa])]
+    x0, x1 = p[:, 0].min() - 0.006, p[:, 0].max() + 0.006
+    faixa = np.array([[x0, piso, z + 0.0005], [x1, piso, z + 0.0005], [x1, y + 0.004, z + 0.0005], [x0, y + 0.004, z + 0.0005]])
+    faixa = trimesh.Trimesh(faixa[[0, 2, 1, 0, 3, 2]], np.arange(6).reshape(-1, 3), process=False)  # virada para trás (-z)
+    pecas["faixaPorta"] = ("kafka", faixa, "%02X%02X%02X" % tuple(int(round(k)) for k in cor))
+    return pecas
+
+
 PECAS = {
     "robo": dict(separar=robo, telas=("visor", "telaMochila"), saturacao=1.28, normais="malha", creme=False),
     "loja": dict(separar=so_tela("loja", (0.6, 0.85)), telas=("tela",)),
-    "kafka": dict(separar=so_tela("kafka", (0.5, 0.9)), telas=("tela",)),
+    "kafka": dict(separar=so_tela("kafka", (0.5, 0.9)), telas=("tela",), giro=-90, tampoes=tuneis_kafka),
     "estacao": dict(separar=so_tela("estacao", (0.6, 0.95)), telas=("tela",), giro=-90, tampoes=blocos_estacao,
                     sem_contorno=dentro_da_vala, preparar=piso_verde),
     "quarentena": dict(separar=quarentena, telas=("tela",), giro=-90, tampoes=fundos_quarentena,
