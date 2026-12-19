@@ -231,13 +231,23 @@ Para a parte de segurança: o visitante só dispara ações de uma lista fechada
 
 ```sh
 cp .env.example .env                    # e troque a senha
-docker compose up -d                    # Kafka em 127.0.0.1:9094, Postgres em 127.0.0.1:5433
+docker compose up -d --build            # Kafka em 127.0.0.1:9094, Postgres em 127.0.0.1:5433, produtor e 3 consumers
 pip install -r services/requirements-dev.txt
-python -m pytest services
-cd services && python -m producer       # ritmo normal; POST 127.0.0.1:8081/burst {"count", "session"}
+python -m pytest services               # uns 2 minutos; test_stack.py roda contra os containers
 ```
 
-O código dos serviços fica em `services/`, com `common/order.py` (a mensagem, os tópicos e os cabeçalhos) compartilhado entre o produtor e os consumers. Os testes que precisam do Kafka usam tópicos temporários e são pulados se a pilha estiver fora do ar.
+O código dos serviços fica em `services/`, numa imagem só:
+- `common/order.py`: a mensagem, a leitura estrita do pedido, os tópicos e os cabeçalhos `sabotage` e `session`.
+- `common/group_state.py`: dono de cada partição e lag, lidos pelo AdminClient.
+- `producer/`: ritmo normal de 20 pedidos/s. Comandos internos na porta 8081: `POST /burst`, `/poison` e `/duplicate`, todos com `{"session"}`.
+- `consumer/`: grupo `order-processors`, protocolo novo, sem `group.instance.id`. Comandos internos na porta 8082: `GET /health` e `POST /kill`.
+
+Nenhuma porta de comando é publicada no host. Os testes que precisam do Kafka usam tópicos e bancos temporários e são pulados se a pilha estiver fora do ar.
+
+Medido em 19/12/2026, com os containers:
+- **Rajada:** o padrão é de 600 mensagens. Com 3 consumers, o lag zera em uns 13 s. Com 2, leva de 33 a 61 s, conforme os clientes sorteados caem nas partições. Uma rajada de 1000 já passa de 20 s com 3 consumers.
+- **Mensagem podre:** vai para a `orders.dlq` depois de 5 tentativas, em uns 1,5 s. Se o Postgres cair, o consumer espera ele voltar, em vez de mandar pedidos bons para a DLQ.
+- **Queda:** a partição do consumer derrubado muda de dono em uns 3,6 s, e ele volta ao grupo em uns 11,4 s.
 
 As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
 
@@ -254,7 +264,7 @@ As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
    - Atrasam cada mensagem de propósito, com um tempo configurável que começa em 40 ms.
    - A rajada tem o tamanho certo para que, com 3 consumers, o lag zere em menos de 20 s, e com 2 fique bem maior.
    - Antes de mandar uma mensagem para a DLQ, tentam de novo, e todas as tentativas somam menos de 2 s.
-   - O `/encerrar` fica só na rede interna. Ele grava um aviso num volume e encerra o processo na hora.
+   - O `/kill` fica só na rede interna. Ele grava um aviso num volume e encerra o processo na hora.
    - O Docker reinicia o consumer. Na partida, se o aviso for recente, ele espera uns 10 s, também configuráveis, antes de entrar no grupo.
    - **Teste:** a partição muda de dono antes de o consumer voltar.
 4. **Servidor em FastAPI**

@@ -49,3 +49,28 @@ def new_order(rng: random.Random = random) -> Order:
 def header_dict(headers) -> dict[str, str]:
     """Kafka headers (a list of pairs, or None) as a dict of strings."""
     return {k: v.decode() for k, v in headers or []}
+
+
+class InvalidOrder(ValueError):
+    """The message can never be processed, however many times it is retried."""
+
+
+def parse_order(value: bytes | None) -> Order:
+    """Strict reading of an order, for the consumers. A poison message fails here."""
+    try:
+        data = json.loads(value)
+    except (TypeError, ValueError) as error:
+        raise InvalidOrder(f"not JSON: {error}") from None
+    if not isinstance(data, dict) or set(data) != {"id", "customer", "amount_cents", "created_at"}:
+        raise InvalidOrder("unexpected fields")
+    try:
+        uuid.UUID(data["id"])
+        datetime.fromisoformat(data["created_at"])
+    except (TypeError, ValueError, AttributeError):
+        raise InvalidOrder("bad id or created_at") from None
+    if not isinstance(data["customer"], str) or not 0 < len(data["customer"]) <= 64:
+        raise InvalidOrder("bad customer")
+    amount = data["amount_cents"]
+    if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+        raise InvalidOrder(f"bad amount_cents: {amount!r}")
+    return Order(**data)

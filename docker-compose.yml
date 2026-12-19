@@ -1,9 +1,33 @@
-# Local stack for phase 2: one Kafka broker in KRaft mode, Postgres and the topics.
-# docker compose up -d   (needs a .env, copy it from .env.example)
+# Local stack for phase 2: one Kafka broker in KRaft mode, Postgres, the topics,
+# the order producer and three consumers in one group.
+# docker compose up -d --build   (needs a .env, copy it from .env.example)
 
 name: quebre-a-producao
 
 x-kafka-image: &kafka-image apache/kafka:4.4.0
+
+# Producer and consumers share one image. Their command ports are only reachable inside
+# the compose network, by the game server; none is published to the host.
+x-service: &service
+  build: ./services
+  image: quebre-a-producao-services
+  depends_on:
+    kafka:
+      condition: service_healthy
+    topics:
+      condition: service_completed_successfully
+    postgres:
+      condition: service_healthy
+  # Docker brings a killed consumer back; the consumer itself waits out the downtime.
+  restart: on-failure
+
+x-consumer-env: &consumer-env
+  KAFKA_BOOTSTRAP: kafka:9092
+  DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/orders
+  PROCESSING_DELAY_MS: ${PROCESSING_DELAY_MS:-40}
+  DOWNTIME_SECONDS: ${DOWNTIME_SECONDS:-10}
+  KILL_MARKER_DIR: /markers
+  COMMANDS_HOST: 0.0.0.0
 
 services:
   kafka:
@@ -71,5 +95,41 @@ services:
       timeout: 5s
       retries: 20
 
+  producer:
+    <<: *service
+    command: ["python", "-m", "producer"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      NORMAL_RATE: ${NORMAL_RATE:-20}
+      COMMANDS_HOST: 0.0.0.0
+
+  consumer-1:
+    <<: *service
+    command: ["python", "-m", "consumer"]
+    environment:
+      <<: *consumer-env
+      CONSUMER_NAME: consumer-1
+    volumes:
+      - kill-markers:/markers
+
+  consumer-2:
+    <<: *service
+    command: ["python", "-m", "consumer"]
+    environment:
+      <<: *consumer-env
+      CONSUMER_NAME: consumer-2
+    volumes:
+      - kill-markers:/markers
+
+  consumer-3:
+    <<: *service
+    command: ["python", "-m", "consumer"]
+    environment:
+      <<: *consumer-env
+      CONSUMER_NAME: consumer-3
+    volumes:
+      - kill-markers:/markers
+
 volumes:
   postgres:
+  kill-markers:
