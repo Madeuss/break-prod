@@ -4,7 +4,7 @@ Jogo web em 3D, projeto de portfólio público. O visitante sabota um sistema de
 
 Público: recrutador, que precisa entender em 30 segundos, e entrevistador técnico, que vai querer ver a arquitetura.
 
-Converse em português do Brasil. Código e README público em inglês; textos da interface em português por enquanto.
+Converse em português do Brasil. **Todo o código em inglês**: nomes de arquivos e pastas, identificadores, variáveis de ambiente, tabelas, tópicos, comentários, docstrings e documentação técnica (README, ADR). Só os textos da interface ficam em português por enquanto. Código antigo em português (`ferramentas/`, `prototipo/`) não é motivo para continuar em português.
 
 ## Regras de trabalho
 
@@ -28,6 +28,7 @@ Converse em português do Brasil. Código e README público em inglês; textos d
 assets/modelos/       robo.glb, loja.glb, banco.glb, kafka.glb, quarentena.glb, estacao.glb, bug.glb (prontos)
 assets/referencias/   quatro vistas aprovadas de cada peça (frente, esquerda, costas, direita)
 assets/tripo/<peca>/  malha.glb e textura.glb como saíram do Tripo
+docs/adr/             decisões de arquitetura
 ferramentas/          inspecionar.py, tratar.py, banco.py, nucleo.py
 prototipo/            jogo simulado no navegador, sem Kafka
 ```
@@ -162,7 +163,30 @@ Cada caixa vale mil pedidos, cada esteira é uma partição, cada robô é um co
 
 - Uma partição pertence a um consumer só dentro do grupo. Consumer ocioso **não** ajuda o vizinho.
 - A divisão é por quantidade de partições, não pelo tamanho da fila. Com 3 partições e 2 consumers, fica 2 e 1. Mais partições que consumers deixa a redistribuição mais justa.
-- Quando um consumer morre sem avisar, o grupo só percebe depois do `session.timeout.ms`, 45 s por padrão. No jogo tem que ser bem menor: confira o mínimo aceito pelo broker.
+- Quando um consumer morre sem avisar, o grupo só percebe depois do session timeout, que é de 45 s por padrão. No jogo esse tempo precisa ser bem menor. Na documentação do Kafka 4.3, o controle depende do protocolo do grupo:
+  - **Protocolo novo** (`group.protocol=consumer`, KIP-848): o consumer não pode definir `session.timeout.ms` nem `heartbeat.interval.ms`. Quem decide é o broker:
+    - `group.consumer.session.timeout.ms` tem padrão de 45 s;
+    - o piso é `group.consumer.min.session.timeout.ms`, também de 45 s;
+    - o teto é `group.consumer.max.session.timeout.ms`, de 60 s;
+    - o intervalo de heartbeat segue as configurações `group.consumer.*heartbeat.interval.ms`, com padrão e mínimo de 5 s.
+    - Dá para trocar o valor de um grupo só com as configurações de grupo `consumer.session.timeout.ms` e `consumer.heartbeat.interval.ms`.
+  - **Protocolo clássico:** o consumer define o `session.timeout.ms` dentro dos limites do broker. O piso é `group.min.session.timeout.ms`, de 6 s.
+  - **Medido no Kafka 4.4.0 em 18/12/2026:**
+    - O broker sobe com qualquer valor a partir de 1, desde que o heartbeat seja menor que o timeout. O mínimo aceito é timeout de 2 ms e heartbeat de 1 ms.
+    - No grupo, o broker recusa com `INVALID_CONFIG` valores abaixo dos pisos `group.consumer.min.*` e timeout que não seja maior que o heartbeat.
+    - Com `services/measure_session.py` (3 consumers, 40 ms por mensagem, 45 s de observação), a troca de dono após uma queda levou, aproximadamente, o tempo do timeout, com variação de até um heartbeat para mais ou para menos:
+
+      | Heartbeat | Timeout | Troca de dono |
+      |---|---|---|
+      | 25 ms | 100 ms | 0,13 s |
+      | 100 ms | 500 ms | 0,43 s |
+      | 250 ms | 1 s | 0,99 s |
+      | 500 ms | 2 s | 1,84 s |
+      | 1 s | 3 s | 2,36 s |
+
+      Não houve nenhuma queda falsa em nenhum par.
+    - O jogo usa timeout de 3 s e heartbeat de 1 s (decidido em 18/12/2026), com pisos de 1 s e 0,5 s no broker. Pode ser mudado por grupo, pelo AdminClient. Com 3 s, a esteira do robô caído fica uns 2 a 3 s sem dono, tempo para o visitante ver o lag subir.
+  - **Por que o padrão de produção é 45 s** (vai para o README): um timeout baixo derruba consumers saudáveis. Basta uma pausa de GC ou um soluço de rede maior que o timeout para o broker dar o consumer como morto. Cada queda falsa gera um rebalanceamento sem necessidade: partições trocam de dono, o processamento para nelas e o consumer volta logo depois, provocando outro rebalanceamento. No jogo o timeout é baixo de propósito, porque a queda é o espetáculo e o sistema é pequeno e controlado.
 - Share groups permitem vários consumers na mesma partição, sem garantia de ordem. Boa fase avançada.
 
 ### Sabotagens
@@ -178,6 +202,17 @@ Cada caixa vale mil pedidos, cada esteira é uma partição, cada robô é um co
 | Deploy com bug | Rollback e replay | Depois |
 | Derrubar um broker | Replicação, exige três brokers | Por último |
 
+### Rodadas (decidido, `docs/adr/001-shared-system-with-rounds.md`)
+
+Todos jogam no mesmo sistema, em rodadas. Regras iniciais:
+
+- **Duração:** 3 minutos por rodada, com todos no mesmo sistema.
+- **Cota:** 5 sabotagens por pessoa a cada rodada.
+- **Espera:** cada tipo de sabotagem tem uma espera global. Para derrubar um consumer, são 15 s. A espera dos outros tipos ainda não foi definida.
+- **Recuperação:** 20 s entre uma rodada e outra, sem sabotagem.
+- **Placar:** conta o estrago medido de verdade, ou seja, o lag, as mensagens na quarentena e os duplicados barrados. A sessão de quem sabotou vai no cabeçalho de cada mensagem.
+- **Acesso:** apelido aleatório, sem login. Há limite por IP e por sessão, e só são aceitas ações de uma lista fechada.
+
 Ideias para virar jogo, ainda **proposta**: energia que limita as sabotagens, combos (banco lento + pico), fases, e o bug que foge da quarentena e corre pela cena.
 
 ### MVP (proposta)
@@ -187,17 +222,58 @@ Um fluxo de pedidos, quatro sabotagens, mapa ao vivo e um único broker.
 - **Front:** Next.js com App Router, TypeScript, React Three Fiber ou Three.js puro, WebSocket.
 - **Serviços:** Python com FastAPI. Produtor, consumers e um serviço que junta o estado (lag, donos das partições, processados) e transmite por WebSocket.
 - **Infra local:** Docker Compose com Kafka em modo KRaft e Postgres.
-- **Tópicos:** `pedidos` com 3 partições e chave por cliente, `pedidos.dlq`. Consumer idempotente, com chave única no Postgres.
+- **Tópicos:** `orders` com 3 partições e chave por cliente, `orders.dlq`. Consumer idempotente, com chave única no Postgres.
 - **Observabilidade:** OpenTelemetry e Grafana, com link público somente leitura.
 
 Para a parte de segurança: o visitante só dispara ações de uma lista fechada, com limite por IP e por sessão. Nenhum texto dele chega ao shell, ao Docker ou ao Kafka. A sabotagem de consumer deve encerrar o processo por um comando interno, sem expor o socket do Docker.
 
+### Fase 2: o Kafka de verdade (plano aprovado em 18/12/2026)
+
+```sh
+cp .env.example .env                    # e troque a senha
+docker compose up -d                    # Kafka em 127.0.0.1:9094, Postgres em 127.0.0.1:5433
+pip install -r services/requirements-dev.txt
+python -m pytest services
+cd services && python -m producer       # ritmo normal; POST 127.0.0.1:8081/burst {"count", "session"}
+```
+
+O código dos serviços fica em `services/`, com `common/order.py` (a mensagem, os tópicos e os cabeçalhos) compartilhado entre o produtor e os consumers. Os testes que precisam do Kafka usam tópicos temporários e são pulados se a pilha estiver fora do ar.
+
+As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
+
+1. **Docker Compose**
+   - Kafka em modo KRaft, com um broker.
+   - Postgres.
+   - Os tópicos `orders`, com 3 partições e chave por cliente, e `orders.dlq`.
+   - O broker aceita session timeout baixo.
+2. **Produtor em Python**
+   - Tem um ritmo normal e uma rajada.
+   - O cabeçalho de cada mensagem diz qual sessão a sabotou.
+3. **Três consumers no mesmo grupo**
+   - São idempotentes no Postgres.
+   - Atrasam cada mensagem de propósito, com um tempo configurável que começa em 40 ms.
+   - A rajada tem o tamanho certo para que, com 3 consumers, o lag zere em menos de 20 s, e com 2 fique bem maior.
+   - Antes de mandar uma mensagem para a DLQ, tentam de novo, e todas as tentativas somam menos de 2 s.
+   - O `/encerrar` fica só na rede interna. Ele grava um aviso num volume e encerra o processo na hora.
+   - O Docker reinicia o consumer. Na partida, se o aviso for recente, ele espera uns 10 s, também configuráveis, antes de entrar no grupo.
+   - **Teste:** a partição muda de dono antes de o consumer voltar.
+4. **Servidor em FastAPI**
+   - Recebe as sabotagens e aplica as regras da rodada.
+   - Consulta o Kafka umas 4 vezes por segundo.
+   - Manda o estado pelo WebSocket 10 vezes por segundo.
+   - Os pontos por derrubar um consumer vêm do registro do próprio servidor, não do cabeçalho.
+5. **Front**
+   - Usa o estado do WebSocket e suaviza os números.
+   - A `simulacao.js` continua disponível como modo offline.
+6. **Testes de integração** com o Kafka de verdade, usando testcontainers.
+
+**Não use `group.instance.id`.** Com ele, o consumer vira membro estático. O grupo segura as partições dele até o session timeout vencer e, se ele voltar antes disso com o mesmo id, devolve as mesmas partições sem nenhum rebalanceamento. A troca de dono é justamente o que o jogo mostra: com membro estático, ela dependeria do tempo da queda e às vezes nem aconteceria.
+
 ### Decisões em aberto
 
-1. Todos jogam no mesmo sistema ou cada visitante tem o seu? Muda custo, isolamento e o próprio jogo.
-2. Onde hospedar e qual o teto de custo por mês.
-3. React Three Fiber ou Three.js puro.
-4. Nome final em inglês, para vagas de fora.
+1. Onde hospedar e qual o teto de custo por mês.
+2. React Three Fiber ou Three.js puro.
+3. Nome final em inglês, para vagas de fora.
 
 ### O que precisa estar pronto para publicar
 
