@@ -140,6 +140,11 @@ services:
       PRODUCER_URL: http://producer:8081
       HOST: 0.0.0.0
       PORT: 8090
+      WEB_DIR: /srv/site
+    # Only the page and the finished models, read-only: never the repository root, where .env lives.
+    volumes:
+      - ./web:/srv/site/web:ro
+      - ./assets/modelos:/srv/site/assets/modelos:ro
     ports:
       - "127.0.0.1:8090:8090"
 

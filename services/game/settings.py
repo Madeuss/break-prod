@@ -18,6 +18,9 @@ class Settings:
     requests_per_second: float = 5
     sessions_per_minute: int = 5
     sockets_per_ip: int = 5
+    # Folder with the page (web/) and the models (assets/modelos/), served on the same origin as the API
+    # so the session cookie needs no CORS. None serves only the API.
+    web_dir: str | None = None
 
     @classmethod
     def from_env(cls, env=os.environ) -> "Settings":
@@ -28,4 +31,5 @@ class Settings:
             producer_url=env.get("PRODUCER_URL", cls.producer_url),
             consumer_urls=consumers,
             trust_proxy=env.get("TRUST_PROXY", "false").lower() == "true",
+            web_dir=env.get("WEB_DIR") or None,
         )

@@ -189,3 +189,25 @@ def test_a_burst_from_the_game_scores_the_lag_it_caused(game):
 
 def consumer(state, name):
     return next(c for c in state["consumers"] if c["name"] == name)
+
+
+def test_a_poison_message_from_the_game_lands_in_the_quarantine_of_its_partition(game):
+    assert all_three_working(AdminClient({"bootstrap.servers": BOOTSTRAP}))
+    player = new_player()
+    nickname = player.post("/api/session").json()["nickname"]
+    _, before = watch(player, lambda s: s["healthy"], 5)
+    sabotage(player, kind="poison")
+    dead = lambda s: [p["dead_lettered"] for p in s["partitions"]]
+    took, state = watch(player, lambda s: sum(dead(s)) > sum(dead(before)), 10)
+    print(f"\npoison: in the dead letter queue {took:.1f} s after the sabotage")
+    assert sum(dead(state)) == sum(dead(before)) + 1
+    assert all(p["lag"] == p["end_offset"] - p["committed_offset"] for p in state["partitions"])
+    assert state["events"][-1]["kind"] == "poison" and state["events"][-1]["nickname"] == nickname
+
+
+def test_the_game_serves_the_page_and_the_models_and_nothing_else(game):
+    with httpx.Client(base_url="http://127.0.0.1:8090") as client:
+        assert "scene.js" in client.get("/web/").text
+        assert client.get("/assets/modelos/robo.glb").content[:4] == b"glTF"
+        for private in ("/.env", "/docker-compose.yml", "/services/game/app.py", "/web/../.env"):
+            assert client.get(private).status_code == 404, private

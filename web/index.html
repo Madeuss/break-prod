@@ -2,24 +2,37 @@
 <html lang="pt-BR">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Quebre a Produção (protótipo)</title>
+<title>Quebre a Produção</title>
 <style>
   html,body{margin:0;height:100%;background:#e6ebe6;font-family:ui-rounded,"Nunito",system-ui,sans-serif;color:#33291f;overflow:hidden}
   canvas{display:block}
   #top{position:fixed;left:20px;top:16px;right:20px;display:flex;justify-content:space-between;gap:16px;pointer-events:none}
-  #status{font-size:20px;font-weight:700}
-  #points{font-size:20px;font-weight:700;white-space:nowrap}
-  #actions{position:fixed;left:0;right:0;bottom:20px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding:0 16px}
+  #status,#points{font-size:20px;font-weight:700}
+  #points{white-space:nowrap;text-align:right}
+  #round{font-size:15px;font-weight:700;margin-top:4px;opacity:.75}
+  #board{margin:6px 0 0;font-size:14px;font-weight:700;text-align:right;white-space:pre-line;opacity:.75}
+  #bottom{position:fixed;left:0;right:0;bottom:20px;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 16px}
+  #left,#mode{font-size:14px;font-weight:700}
+  #mode{background:#fff8e8;border:2px solid #33291f;border-radius:10px;padding:4px 10px}
+  #actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
   button{font:inherit;font-weight:700;font-size:16px;padding:12px 18px;border:2px solid #33291f;border-radius:14px;background:#fff8e8;color:#33291f;cursor:pointer}
-  button:hover{background:#f7a35c}
+  button:hover:enabled{background:#f7a35c}
+  button:disabled{opacity:.5;cursor:default}
   button:focus-visible{outline:3px solid #2d7f76;outline-offset:2px}
 </style>
-<div id="top"><div id="status" aria-live="polite">Carregando…</div><div id="points"></div></div>
-<div id="actions">
-  <button id="kill-consumer">Derrubar um consumer</button>
-  <button id="burst">Mandar 50 mil pedidos</button>
-  <button id="poison">Mensagem podre</button>
-  <button id="duplicate">Duplicar pedido</button>
+<div id="top">
+  <div><div id="status" aria-live="polite">Carregando…</div><div id="round"></div></div>
+  <div><div id="points"></div><div id="board"></div></div>
+</div>
+<div id="bottom">
+  <div id="mode" hidden></div>
+  <div id="left"></div>
+  <div id="actions">
+    <button id="kill-consumer">Derrubar um consumer</button>
+    <button id="burst">Mandar 50 mil pedidos</button>
+    <button id="poison">Mensagem podre</button>
+    <button id="duplicate">Duplicar pedido</button>
+  </div>
 </div>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module" src="./scene.js"></script>

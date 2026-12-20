@@ -114,14 +114,24 @@ class Scoreboard:
         if tally is not None:
             tally.lag += amount
 
+    def _refresh(self, session: str, tally: Tally, snapshot: Snapshot | None):
+        if snapshot is not None:
+            tally.dlq = snapshot.dlq_by_session.get(session, 0)
+            tally.duplicates = snapshot.duplicates_by_session.get(session, 0)
+
+    def score_of(self, round_number: int, session: str, snapshot: Snapshot | None) -> int:
+        tally = self.tallies.get((round_number, session))
+        if tally is None:
+            return 0
+        self._refresh(session, tally, snapshot)
+        return tally.score
+
     def standings(self, round_number: int, snapshot: Snapshot | None, limit: int = 10) -> list[dict]:
         rows = []
         for (number, session), tally in self.tallies.items():
             if number != round_number:
                 continue
-            if snapshot is not None:
-                tally.dlq = snapshot.dlq_by_session.get(session, 0)
-                tally.duplicates = snapshot.duplicates_by_session.get(session, 0)
+            self._refresh(session, tally, snapshot)
             rows.append({"nickname": tally.nickname, "score": tally.score, "lag": tally.lag, "dlq": tally.dlq,
                          "duplicates": tally.duplicates, "kills": tally.kills, "bursts": tally.bursts})
         rows.sort(key=lambda r: r["score"], reverse=True)

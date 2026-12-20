@@ -17,7 +17,7 @@ import psycopg
 from confluent_kafka import Consumer, KafkaException, TopicPartition
 from confluent_kafka.admin import AdminClient
 
-from common.group_state import partition_lag, partition_owners
+from common.group_state import partition_offsets, partition_owners
 from common.order import DLQ_TOPIC, SESSION_HEADER, TOPIC, header_dict
 from consumer.settings import GROUP_ID
 
@@ -29,7 +29,9 @@ HEALTH_GRACE = 0.6
 @dataclass
 class Snapshot:
     sampled_at: float
-    partitions: list[dict]  # {"id", "lag", "owner"}; owner is None while nobody has it
+    # {"id", "lag", "owner", "end_offset", "committed_offset", "dead_lettered", "duplicates_blocked"}:
+    # owner is None while nobody has it; dead_lettered counts ever, duplicates_blocked this round.
+    partitions: list[dict]
     consumers: list[dict]  # {"name", "process_up", "in_group", "partitions"}
     processed: int  # orders written to Postgres this round
     duplicates_blocked: int  # this round
@@ -41,6 +43,14 @@ class Snapshot:
     @property
     def total_lag(self) -> int:
         return sum(p["lag"] for p in self.partitions)
+
+
+def source_partition(headers: dict[str, str]) -> int | None:
+    """The partition a dead-lettered message came from: the consumer writes `source` as topic/partition/offset."""
+    try:
+        return int(headers.get("source", "").split("/")[1])
+    except (IndexError, ValueError):
+        return None
 
 
 class Monitor:
@@ -55,7 +65,7 @@ class Monitor:
         self.dlq = Consumer({"bootstrap.servers": kafka_bootstrap, "group.id": "game-dlq-reader",
                              "enable.auto.commit": False})
         self.dlq.assign([TopicPartition(dlq_topic, 0, 0)])
-        self.dlq_seen: list[tuple[float, str | None]] = []  # (timestamp, session) of every DLQ message
+        self.dlq_seen: list[tuple[float, str | None, int | None]] = []  # (timestamp, session, source partition)
         self.http = httpx.Client(timeout=0.2)
         self.db = None
         self.answered_at: dict[str, float] = {}  # monotonic time of each consumer's last good /health
@@ -114,22 +124,31 @@ class Monitor:
         health = self.health
         try:
             owners = partition_owners(self.admin, self.group, self.topic, timeout=KAFKA_TIMEOUT)
-            lag = partition_lag(self.admin, self.group, self.topic, PARTITIONS, timeout=KAFKA_TIMEOUT)
+            offsets = partition_offsets(self.admin, self.group, self.topic, PARTITIONS, timeout=KAFKA_TIMEOUT)
         except (KafkaException, FutureTimeout) as error:
             # Keep showing the last known picture instead of blanking the map; `healthy` goes false.
             previous = self._sampled.partitions if self._sampled else []
             owners = {p["id"]: p["owner"] for p in previous if p["owner"]}
-            lag = {p["id"]: p["lag"] for p in previous}
+            offsets = {p["id"]: (p["end_offset"], p["committed_offset"]) for p in previous}
             errors.append(f"kafka: {error or 'timed out'}")
-        processed, duplicates, duplicates_by_session = self._database(round_start, errors)
+        processed, duplicates, duplicates_by_session, duplicates_by_partition = self._database(round_start, errors)
         self._read_dlq()
         dlq_by_session: dict[str, int] = {}
-        for timestamp, session in self.dlq_seen:
+        dlq_by_partition: dict[int, int] = {}
+        for timestamp, session, partition in self.dlq_seen:
+            dlq_by_partition[partition] = dlq_by_partition.get(partition, 0) + 1
             if timestamp >= round_start and session:
                 dlq_by_session[session] = dlq_by_session.get(session, 0) + 1
+        partitions = []
+        for p in range(PARTITIONS):
+            end, committed = offsets.get(p, (0, 0))
+            partitions.append({"id": p, "lag": end - committed, "owner": owners.get(p),
+                               "end_offset": end, "committed_offset": committed,
+                               "dead_lettered": dlq_by_partition.get(p, 0),
+                               "duplicates_blocked": duplicates_by_partition.get(p, 0)})
         return Snapshot(
             sampled_at=time.time(),
-            partitions=[{"id": p, "lag": lag.get(p, 0), "owner": owners.get(p)} for p in range(PARTITIONS)],
+            partitions=partitions,
             consumers=[{"name": name,
                         "process_up": health[name],
                         "in_group": name in owners.values(),
@@ -153,16 +172,22 @@ class Monitor:
             rows = self.db.execute(
                 "SELECT session, count(*) FROM blocked_duplicates WHERE blocked_at >= %s GROUP BY session",
                 (since,)).fetchall()
+            # A duplicate goes to the same partition as the order it repeats: same customer, same key.
+            by_partition = dict(self.db.execute(
+                "SELECT p.kafka_partition, count(*) FROM blocked_duplicates b "
+                "JOIN processed_orders p ON p.id = b.order_id WHERE b.blocked_at >= %s GROUP BY 1",
+                (since,)).fetchall())
         except psycopg.Error as error:
             errors.append(f"postgres: {error}")
             if self.db is not None:
                 self.db.close()
-            return 0, 0, {}
+            return 0, 0, {}, {}
         by_session = {session: count for session, count in rows if session}
-        return processed, sum(count for _, count in rows), by_session
+        return processed, sum(count for _, count in rows), by_session, by_partition
 
     def _read_dlq(self):
         for message in self.dlq.consume(1000, timeout=0):
             if not message.error():
                 _, timestamp_ms = message.timestamp()
-                self.dlq_seen.append((timestamp_ms / 1000, header_dict(message.headers()).get(SESSION_HEADER)))
+                headers = header_dict(message.headers())
+                self.dlq_seen.append((timestamp_ms / 1000, headers.get(SESSION_HEADER), source_partition(headers)))

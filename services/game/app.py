@@ -2,15 +2,17 @@
 the round rules, and streams the real state of the system over a WebSocket ten times a second."""
 
 import asyncio
+import itertools
 import json
 import random
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from game.commands import CommandFailed, Commands
@@ -21,6 +23,17 @@ from game.scoreboard import Scoreboard
 from game.settings import Settings
 
 COOKIE = "session"
+RECENT_EVENTS = 20
+
+
+class Site(StaticFiles):
+    """The page and the models. Browsers must check for a newer copy every time (a 304 when nothing
+    changed), or a player keeps running yesterday's scripts against today's server."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["cache-control"] = "no-cache"
+        return response
 
 
 class SabotageRequest(BaseModel):
@@ -46,6 +59,8 @@ def create_app(settings: Settings, referee: Referee, monitor: Monitor, commands:
     sockets_by_ip: dict[str, int] = defaultdict(int)
     sabotage_lock = asyncio.Lock()  # check, command and record happen as one step
     last_round = [0]
+    events: deque[dict] = deque(maxlen=RECENT_EVENTS)  # the latest sabotages, so every screen can say who did what
+    event_ids = itertools.count(1)
 
     async def broadcast():
         period = 1 / settings.broadcast_hz
@@ -88,7 +103,8 @@ def create_app(settings: Settings, referee: Referee, monitor: Monitor, commands:
     def you(player: Player | None, now: float) -> dict | None:
         if player is None:
             return None
-        return {"nickname": player.nickname, "sabotages_left": referee.sabotages_left(player.session, now)}
+        return {"nickname": player.nickname, "sabotages_left": referee.sabotages_left(player.session, now),
+                "score": scoreboard.score_of(referee.round(now).number, player.session, monitor.latest)}
 
     def public_state(now: float) -> dict:
         snapshot = monitor.latest
@@ -107,6 +123,7 @@ def create_app(settings: Settings, referee: Referee, monitor: Monitor, commands:
             "dlq_total": snapshot.dlq_total if snapshot else 0,
             "cooldowns_ms": {kind: round(left * 1000) for kind, left in referee.cooldowns(now).items()},
             "scoreboard": scoreboard.standings(round_state.number, snapshot),
+            "events": list(events),
         }
 
     @app.get("/health")
@@ -149,7 +166,7 @@ def create_app(settings: Settings, referee: Referee, monitor: Monitor, commands:
                 return error(429 if refused.code == "cooldown" else 409, refused.code, refused.retry_after)
             snapshot = monitor.latest
             round_number = referee.round(now).number
-            target = None
+            target, count = None, None
             try:
                 if body.kind == "kill_consumer":
                     up = [c["name"] for c in (snapshot.consumers if snapshot else []) if c["process_up"]]
@@ -161,8 +178,8 @@ def create_app(settings: Settings, referee: Referee, monitor: Monitor, commands:
                     await commands.kill(target)
                     scoreboard.consumer_killed(round_number, player.session, player.nickname, target, snapshot, now)
                 elif body.kind == "burst":
-                    sent = await commands.burst(player.session)
-                    scoreboard.burst_sent(round_number, player.session, player.nickname, sent, snapshot, now)
+                    count = await commands.burst(player.session)
+                    scoreboard.burst_sent(round_number, player.session, player.nickname, count, snapshot, now)
                 elif body.kind == "poison":
                     await commands.poison(player.session)
                 else:
@@ -171,6 +188,8 @@ def create_app(settings: Settings, referee: Referee, monitor: Monitor, commands:
                 return error(502, "system_unavailable")
             referee.record(player.session, ip, body.kind, now)
             scoreboard.sabotaged(round_number, player.session, player.nickname)
+            events.append({"id": next(event_ids), "kind": body.kind, "nickname": player.nickname,
+                           "target": target, "count": count, "at": round(now * 1000)})
             return {"ok": True, "kind": body.kind, "target": target,
                     "sabotages_left": referee.sabotages_left(player.session, now)}
 
@@ -193,5 +212,13 @@ def create_app(settings: Settings, referee: Referee, monitor: Monitor, commands:
             sockets_by_ip[ip] -= 1
             if sockets_by_ip[ip] <= 0:
                 del sockets_by_ip[ip]
+
+    if settings.web_dir:
+        @app.get("/", include_in_schema=False)
+        def home():
+            return RedirectResponse("/web/")
+
+        # Last, so the API and the WebSocket routes above are matched first.
+        app.mount("/", Site(directory=settings.web_dir, html=True), name="web")
 
     return app

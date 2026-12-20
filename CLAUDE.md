@@ -30,21 +30,31 @@ assets/referencias/   quatro vistas aprovadas de cada peça (frente, esquerda, c
 assets/tripo/<peca>/  malha.glb e textura.glb como saíram do Tripo
 docs/adr/             decisões de arquitetura
 ferramentas/          inspecionar.py, tratar.py, banco.py, nucleo.py
-web/                  jogo simulado no navegador, sem Kafka
+web/                  o jogo no navegador: ao vivo pelo servidor do jogo, ou simulado no modo offline
 ```
 
-Protótipo, na raiz do projeto (precisa de internet, o Three.js vem de CDN):
+O jogo ao vivo é servido pelo próprio servidor do jogo, na mesma origem da API: com a pilha no ar (seção Fase 2), abra http://127.0.0.1:8090/. Precisa de internet, o Three.js vem de CDN.
+
+Só o modo offline, sem a pilha, na raiz do projeto:
 
 ```sh
 python3 -m http.server 8000
-# abrir http://localhost:8000/web/
+# abrir http://localhost:8000/web/   (sem servidor do jogo, a página entra no modo offline e avisa na tela)
 ```
 
 A central fica na ponta das esteiras, com as três portas da frente viradas para elas: a escala (`KAFKA` em `scene.js`) é a que põe as portas a 2,4 m uma da outra, como as partições. As esteiras começam no fundo dos túneis. A caixa sai da porta da loja, que fica ao lado da central, entra pela parede dela e reaparece no fundo do túnel da sua partição (`PATH` e `TUNNEL_EXIT_X` em `simulation.js`). O bug só aparece depois que uma mensagem podre entra na quarentena e corre na diagonal até o vão entre as estações e o banco.
 
 Cada robô trabalha em pé na base da sua estação, de costas para a torre. Quando assume outra partição ele anda até a outra base e a estação fica parada. O robô derrubado cai no vão entre as esteiras, para deixar a base livre.
 
-`web/simulation.js` tem as regras, sem Three.js. No produto, é ele que sai e dá lugar ao estado vindo do servidor. `?manual` na URL para o relógio e libera `window.advance(seconds)`, útil para testes. `?view=top` e `?view=close` abrem com outra câmera. Os arquivos dos modelos e os nomes dos nós dentro deles (`tela`, `tampa`, `bracoE`…) continuam em português, porque vêm do `tratar.py`.
+Arquivos de `web/`:
+- `scene.js`: a cena em Three.js. Desenha o mesmo "mundo" nos dois modos.
+- `belt.js`: a mecânica comum, ou seja, esteiras, voos das caixas e o que o robô faz com a caixa que pegou.
+- `simulation.js`: o modo offline, com regras inventadas no navegador.
+- `live-world.js`: o modo ao vivo. Transforma o estado do servidor no mundo. Testado com `node --test "web/tests/*.test.js"` (Node 22, sem dependências).
+- `live.js`: sessão, WebSocket com reconexão e sabotagens.
+- `hud.js`: textos, rodada, placar e botões.
+
+A página é ao vivo por padrão. `?offline` força a simulação, e `?manual` também, porque para o relógio e libera `window.advance(seconds)`, útil para testes. O modo offline sempre aparece escrito na tela: no ao vivo, robô caído é consumer caído de verdade, nunca simulado. `?view=top` e `?view=close` abrem com outra câmera. Os arquivos dos modelos e os nomes dos nós dentro deles (`tela`, `tampa`, `bracoE`…) continuam em português, porque vêm do `tratar.py`.
 
 ## Git
 
@@ -234,17 +244,20 @@ cp .env.example .env                    # e troque a senha
 docker compose up -d --build            # Kafka em 127.0.0.1:9094, Postgres em 127.0.0.1:5433, produtor, 3 consumers e o jogo em 127.0.0.1:8090
 pip install -r services/requirements-dev.txt
 python -m pytest services               # uns 2 minutos; test_stack.py roda contra os containers
+node --test "web/tests/*.test.js"       # o modo ao vivo do front, sem navegador
+# jogar: http://127.0.0.1:8090/
 ```
 
 O código dos serviços fica em `services/`, numa imagem só:
 - `common/order.py`: a mensagem, a leitura estrita do pedido, os tópicos e os cabeçalhos `sabotage` e `session`.
-- `common/group_state.py`: dono de cada partição e lag, lidos pelo AdminClient.
+- `common/group_state.py`: dono de cada partição, offsets (fim e confirmado) e lag, lidos pelo AdminClient.
 - `producer/`: ritmo normal de 20 pedidos/s. Comandos internos na porta 8081: `POST /burst`, `/poison` e `/duplicate`, todos com `{"session"}`.
 - `consumer/`: grupo `order-processors`, protocolo novo, sem `group.instance.id`. Comandos internos na porta 8082: `GET /health` e `POST /kill`.
 - `game/`: o servidor do jogo, em FastAPI, na porta 8090. É o único serviço publicado no host.
   - `POST /api/session` cria o jogador: um apelido aleatório e um cookie `session` HttpOnly, SameSite=Strict.
   - `POST /api/sabotage {"kind", "target"}` aceita `kill_consumer`, `burst`, `poison` e `duplicate`. O `target` é o nome do consumer e é opcional.
-  - `GET /api/state` e o WebSocket `/ws` entregam o estado, 10 vezes por segundo.
+  - `GET /api/state` e o WebSocket `/ws` entregam o estado, 10 vezes por segundo. Por partição, o estado traz o dono, o lag, os offsets, as mensagens que ela mandou para a DLQ (pelo cabeçalho `source`) e os duplicados barrados nela. Ele também traz as 20 últimas sabotagens com o apelido de quem fez, e a pontuação do próprio jogador em `you.score`.
+  - Com `WEB_DIR`, serve também a página e os modelos, com `Cache-Control: no-cache`. No Compose são dois volumes só de leitura, `web/` e `assets/modelos/`, e nunca a raiz do repositório, onde fica o `.env`.
   - `rules.py` tem a rodada, as cotas e as esperas, puras e testadas com relógio falso.
   - `monitor.py` consulta o Kafka e o Postgres 4 vezes por segundo. A saúde dos consumers roda num laço separado, para o robô cair na hora mesmo se o Kafka demorar.
   - `scoreboard.py` é o placar.
@@ -294,6 +307,13 @@ As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
 5. **Front**
    - Usa o estado do WebSocket e suaviza os números.
    - A `simulation.js` continua disponível como modo offline.
+   - **Como ficou (20/12/2026):**
+     - Cada caixa vale 10 mensagens (`MESSAGES_PER_BOX`).
+     - Uma caixa sai da loja quando o offset final da partição anda, e vai para o banco quando o grupo confirma.
+     - O dono da partição é quem carrega. Mensagem na DLQ e duplicado barrado ganham caixa própria, roxa ou verde.
+     - Quando a animação fica para trás, as caixas devidas saem sozinhas, no máximo 8 por esteira. Isso cobre a rajada drenando rápido e a aba escondida.
+     - No ritmo normal, a esteira mostra o fluxo: as caixas levam uns 3 s da loja ao robô, mas o consumer confirma em milissegundos. Por isso pode haver caixas na esteira com o contador perto de zero.
+   - **Medido no navegador:** a queda aparece 0,1 s depois do clique, a partição muda de dono 2,5 s depois e o consumer volta aos 11 s. A caixa roxa chega às mãos do robô 1,6 s depois do clique.
 6. **Testes de integração** com o Kafka de verdade, usando testcontainers.
 
 **Não use `group.instance.id`.** Com ele, o consumer vira membro estático. O grupo segura as partições dele até o session timeout vencer e, se ele voltar antes disso com o mesmo id, devolve as mesmas partições sem nenhum rebalanceamento. A troca de dono é justamente o que o jogo mostra: com membro estático, ela dependeria do tempo da queda e às vezes nem aconteceria.

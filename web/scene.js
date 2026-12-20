@@ -1,7 +1,25 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import { createSimulation, LANES } from './simulation.js'
+import { LANES } from './belt.js'
+import { createSimulation } from './simulation.js'
+import { createLiveWorld } from './live-world.js'
+import { startSession, streamState, sabotage } from './live.js'
+import { createHud, refusal } from './hud.js'
+
+// Live by default, against the game server that served this page. ?offline runs the simulation,
+// and so does ?manual, which moves the clock by hand. If there is no server the page says so on screen:
+// a robot that falls in live mode is a consumer that fell on the server, never a made-up one.
+const params = new URLSearchParams(location.search)
+async function chooseMode() {
+  if (params.has('offline') || params.has('manual')) return { live: false }
+  try {
+    return { live: true, player: await startSession() }
+  } catch {
+    return { live: false, reason: 'servidor fora do ar' }
+  }
+}
+const choosingMode = chooseMode()
 
 const COLORS = { cream: '#e9dfc8', teal: '#7eb1a5', orange: '#e87b2e', dark: '#39424d', screen: '#17202b', light: '#6fe3f0', purple: '#9b7cc0', box: '#d9a35c' }
 const $ = (id) => document.getElementById(id)
@@ -164,20 +182,40 @@ scene.add(boxes)
 const colorOf = { normal: new T.Color(COLORS.box), poison: new T.Color(COLORS.purple), duplicate: new T.Color(COLORS.teal) }
 const dummy = new T.Object3D()
 
-const sim = createSimulation()
-for (const [id, action] of [['kill-consumer', 'killConsumer'], ['burst', 'burst'], ['poison', 'poison'], ['duplicate', 'duplicate']]) $(id).onclick = sim.actions[action]
+const mode = await choosingMode
+const world = mode.live ? createLiveWorld() : createSimulation()
+const OFFLINE_ACTIONS = { kill_consumer: 'killConsumer', burst: 'burst', poison: 'poison', duplicate: 'duplicate' }
+let reconnect
+async function playLive(kind) {
+  let result = await sabotage(kind)
+  if (!result.ok && result.code === 'no_session') { // the server forgot this player: idle for hours, or restarted
+    const player = await startSession().catch(() => null)
+    if (player) { hud.setPlayer(player); reconnect(); result = await sabotage(kind) }
+  }
+  if (!result.ok) world.notify(refusal(result.code, result.retryAfterMs), 3)
+}
+const hud = createHud({ live: mode.live, offlineReason: mode.reason,
+  onSabotage: mode.live ? playLive : (kind) => world.actions[OFFLINE_ACTIONS[kind]]() })
+if (mode.live) {
+  hud.setPlayer(mode.player)
+  reconnect = streamState({
+    onState: (state) => { world.apply(state); hud.apply(state) },
+    onConnection: (up) => { world.connected = up },
+  })
+}
+window.world = world
 
 const ease = (a, b, dt, v = 10) => a + (b - a) * Math.min(1, dt * v)
 function update(dt) {
-  sim.step(dt)
+  world.step(dt)
   let n = 0
   const placeBox = (b, x, y, z, s = 1) => {
     if (n >= MAX) return
     dummy.position.set(x, y, z); dummy.scale.setScalar(s); dummy.updateMatrix()
     boxes.setMatrixAt(n, dummy.matrix); boxes.setColorAt(n++, colorOf[b.kind])
   }
-  sim.queues.forEach((q, i) => q.forEach((b) => placeBox(b, b.x, b.y, LANES[i])))
-  for (const f of sim.flying) {
+  world.queues.forEach((q, i) => q.forEach((b) => placeBox(b, b.x, b.y, LANES[i])))
+  for (const f of world.flying) {
     // with f.via, a curve that rises before moving on, to pass over the robot and the tower
     const p = (k) => f.via ? (1 - f.t) ** 2 * f.from[k] + 2 * f.t * (1 - f.t) * f.via[k] + f.t ** 2 * f.to[k] : f.from[k] + (f.to[k] - f.from[k]) * f.t
     placeBox(f.box, p(0), p(1) + f.arc * 4 * f.t * (1 - f.t), p(2), f.fades ? 1 - f.t : 1)
@@ -186,10 +224,10 @@ function update(dt) {
   boxes.instanceMatrix.needsUpdate = true
   if (boxes.instanceColor) boxes.instanceColor.needsUpdate = true
 
-  const t = sim.now, total = sim.total()
-  sim.robots.forEach((e, i) => {
+  const t = world.now, total = world.total()
+  world.robots.forEach((e, i) => {
     const r = robots[i], carrying = !!e.load, poison = e.load?.kind === 'poison'
-    const panic = !e.down && !carrying && sim.queues[i].length > 16
+    const panic = !e.down && !carrying && world.queues[i].length > 16
     // stands on the base while at a station and steps down to the floor to walk to another one
     const away = Math.min(...LANES.map((z) => Math.abs(e.z - z)))
     const floor = mStation ? STATION.floor * (1 - T.MathUtils.smoothstep(away, STATION.half - 0.1, STATION.half + 0.2)) : 0
@@ -211,26 +249,26 @@ function update(dt) {
     r.box.visible = carrying
     if (carrying) r.box.material.color.copy(colorOf[e.load.kind])
   })
-  const open = t < sim.lidOpenUntil
+  const open = t < world.lidOpenUntil
   lid.rotation.x = ease(lid.rotation.x, open ? -1.1 : 0, dt, 8)
-  const left = sim.lidOpenUntil + 3 - t // once the lid closes, the bug comes out and runs
-  bug.visible = sim.quarantined > 0 && left > 0 && left < 3 // only after a poison message went in
+  const left = world.lidOpenUntil + 3 - t // once the lid closes, the bug comes out and runs
+  bug.visible = world.quarantined > 0 && left > 0 && left < 3 // only after a poison message went in
   if (bug.visible) { // runs diagonally to the gap between the stations and the bank, away from the buttons
     const k = 1 - left / 3
     bug.position.set(T.MathUtils.lerp(BUG.from[0], BUG.to[0], k), Math.abs(Math.sin(t * 12)) * 0.25, T.MathUtils.lerp(BUG.from[1], BUG.to[1], k))
     bug.rotation.y = Math.atan2(BUG.to[0] - BUG.from[0], BUG.to[1] - BUG.from[1]); bug.rotation.z = Math.sin(t * 12) * 0.12
   }
 
-  storeScreen.show('loja', 'pedidos'); kafkaScreen.show(total + ' mil', 'na fila'); bankScreen.show(sim.processed, 'gravados'); quarantineScreen.show(sim.quarantined)
-  const down = sim.robots.filter((r) => r.down).length
+  const screens = world.screens()
+  storeScreen.show('loja', 'pedidos'); kafkaScreen.show(screens.queue, 'na fila'); bankScreen.show(screens.processed, 'gravados'); quarantineScreen.show(screens.quarantined)
+  const down = world.robots.filter((r) => r.down).length
   bankLights.forEach((m, i) => m.color.set(down > i ? '#ff7a6b' : total > 20 ? '#ffd166' : '#7be38b'))
-  $('status').textContent = sim.status()
-  $('points').textContent = `${sim.points} pts`
+  hud.update(world)
 }
 
 // ?view=top and ?view=close open with another camera, to check the scene
 const VIEWS = { top: { target: [-1.4, 0, 1.6], direction: [0.02, 1, 0.12], distance: 30 }, close: { target: [3.4, 0.8, 0.6], direction: [-0.55, 0.5, 0.9], distance: 9 } }
-const view = VIEWS[new URLSearchParams(location.search).get('view')]
+const view = VIEWS[params.get('view')]
 if (view) orbit.target.set(...view.target)
 
 function resize() {
@@ -244,8 +282,8 @@ addEventListener('resize', resize)
 resize()
 
 const clock = new T.Clock()
-const manual = new URLSearchParams(location.search).has('manual') // ?manual: time only moves through window.advance(seconds)
+const manual = params.has('manual') // ?manual: time only moves through window.advance(seconds)
 const drawFrame = () => { orbit.update(); renderer.render(scene, camera) }
-window.advance = (seconds) => { for (let i = 0; i < seconds * 30; i++) update(1 / 30); drawFrame(); return sim.status() }
+window.advance = (seconds) => { for (let i = 0; i < seconds * 30; i++) update(1 / 30); drawFrame(); return world.status() }
 if (!manual) renderer.setAnimationLoop(() => { update(Math.min(0.05, clock.getDelta())); drawFrame() })
 window.ready = true

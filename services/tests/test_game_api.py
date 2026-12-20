@@ -174,3 +174,44 @@ def test_spectators_get_the_state_without_a_you(game):
     client, *_ = game
     with client.websocket_connect("/ws") as ws:
         assert json.loads(ws.receive_text())["you"] is None
+
+
+def test_every_screen_hears_who_sabotaged_what(game):
+    client, clock, _, _ = game
+    nickname = client.post("/api/session").json()["nickname"]
+    client.post("/api/sabotage", json={"kind": "burst"})
+    clock.now += 20
+    client.post("/api/sabotage", json={"kind": "kill_consumer", "target": "consumer-3"})
+    first, second = TestClient(client.app).get("/api/state").json()["events"]
+    assert first | {"at": 0} == {"id": 1, "kind": "burst", "nickname": nickname, "target": None, "count": 600, "at": 0}
+    assert (second["id"], second["kind"], second["target"]) == (2, "kill_consumer", "consumer-3")
+
+
+def test_refused_sabotages_are_not_announced(game):
+    client, *_ = game
+    client.post("/api/session")
+    client.post("/api/sabotage", json={"kind": "burst"})
+    client.post("/api/sabotage", json={"kind": "burst"})  # cooldown
+    assert len(client.get("/api/state").json()["events"]) == 1
+
+
+def test_the_player_sees_their_own_score(game):
+    client, *_ = game
+    assert client.post("/api/session").json()["score"] == 0
+    client.post("/api/sabotage", json={"kind": "burst"})
+    assert client.get("/api/state").json()["you"]["score"] == 0  # the lag it causes is scored as it shows up
+
+
+def test_the_server_serves_the_page_next_to_the_api(tmp_path):
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "index.html").write_text("<!doctype html><title>game</title>")
+    settings = Settings(consumer_urls=CONSUMERS, web_dir=str(tmp_path))
+    app = create_app(settings, Referee(Rules(), start=time.time()), FakeMonitor(), FakeCommands())
+    with TestClient(app) as client:
+        assert client.get("/", follow_redirects=False).headers["location"] == "/web/"
+        page = client.get("/web/")
+        assert "<title>game</title>" in page.text and page.headers["cache-control"] == "no-cache"
+        assert client.get("/api/state").json()["type"] == "state"
+        assert client.get("/../.env").status_code == 404
+        with client.websocket_connect("/ws") as ws:
+            assert json.loads(ws.receive_text())["type"] == "state"
