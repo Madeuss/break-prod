@@ -4,7 +4,7 @@ Jogo web em 3D, projeto de portfólio público. O visitante sabota um sistema de
 
 Público: recrutador, que precisa entender em 30 segundos, e entrevistador técnico, que vai querer ver a arquitetura.
 
-Converse em português do Brasil. **Todo o código em inglês**: nomes de arquivos e pastas, identificadores, variáveis de ambiente, tabelas, tópicos, comentários, docstrings e documentação técnica (README, ADR). Só os textos da interface ficam em português por enquanto. Código antigo em português (`ferramentas/`, `prototipo/`) não é motivo para continuar em português.
+Converse em português do Brasil. **Todo o código em inglês**: nomes de arquivos e pastas, identificadores, variáveis de ambiente, tabelas, tópicos, comentários, docstrings e documentação técnica (README, ADR). Só os textos da interface ficam em português por enquanto. Código antigo em português (`ferramentas/`, os nomes dos arquivos e nós dos modelos) não é motivo para continuar em português.
 
 ## Regras de trabalho
 
@@ -30,21 +30,21 @@ assets/referencias/   quatro vistas aprovadas de cada peça (frente, esquerda, c
 assets/tripo/<peca>/  malha.glb e textura.glb como saíram do Tripo
 docs/adr/             decisões de arquitetura
 ferramentas/          inspecionar.py, tratar.py, banco.py, nucleo.py
-prototipo/            jogo simulado no navegador, sem Kafka
+web/                  jogo simulado no navegador, sem Kafka
 ```
 
 Protótipo, na raiz do projeto (precisa de internet, o Three.js vem de CDN):
 
 ```sh
 python3 -m http.server 8000
-# abrir http://localhost:8000/prototipo/
+# abrir http://localhost:8000/web/
 ```
 
-A central fica na ponta das esteiras, com as três portas da frente viradas para elas: a escala (`KAFKA` em `cena.js`) é a que põe as portas a 2,4 m uma da outra, como as partições. As esteiras começam no fundo dos túneis. A caixa sai da porta da loja, que fica ao lado da central, entra pela parede dela e reaparece no fundo do túnel da sua partição (`CAMINHO` e `SAIDA` em `simulacao.js`). O bug só aparece depois que uma mensagem podre entra na quarentena e corre na diagonal até o vão entre as estações e o banco.
+A central fica na ponta das esteiras, com as três portas da frente viradas para elas: a escala (`KAFKA` em `scene.js`) é a que põe as portas a 2,4 m uma da outra, como as partições. As esteiras começam no fundo dos túneis. A caixa sai da porta da loja, que fica ao lado da central, entra pela parede dela e reaparece no fundo do túnel da sua partição (`PATH` e `TUNNEL_EXIT_X` em `simulation.js`). O bug só aparece depois que uma mensagem podre entra na quarentena e corre na diagonal até o vão entre as estações e o banco.
 
 Cada robô trabalha em pé na base da sua estação, de costas para a torre. Quando assume outra partição ele anda até a outra base e a estação fica parada. O robô derrubado cai no vão entre as esteiras, para deixar a base livre.
 
-`prototipo/simulacao.js` tem as regras, sem Three.js. No produto, é ele que sai e dá lugar ao estado vindo do servidor. `?manual` na URL para o relógio e libera `window.avancar(segundos)`, útil para testes. `?vista=cima` e `?vista=perto` abrem com outra câmera.
+`web/simulation.js` tem as regras, sem Three.js. No produto, é ele que sai e dá lugar ao estado vindo do servidor. `?manual` na URL para o relógio e libera `window.advance(seconds)`, útil para testes. `?view=top` e `?view=close` abrem com outra câmera. Os arquivos dos modelos e os nomes dos nós dentro deles (`tela`, `tampa`, `bracoE`…) continuam em português, porque vêm do `tratar.py`.
 
 ## Git
 
@@ -293,7 +293,7 @@ As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
    - **Medido em 19/12/2026:** pelo WebSocket, o robô aparece caído em até 0,6 s depois do comando, a partição muda de dono uns 2 a 3 s depois e o consumer volta uns 11 s depois do comando. Uma rajada de 600 marca uns 590 de lag.
 5. **Front**
    - Usa o estado do WebSocket e suaviza os números.
-   - A `simulacao.js` continua disponível como modo offline.
+   - A `simulation.js` continua disponível como modo offline.
 6. **Testes de integração** com o Kafka de verdade, usando testcontainers.
 
 **Não use `group.instance.id`.** Com ele, o consumer vira membro estático. O grupo segura as partições dele até o session timeout vencer e, se ele voltar antes disso com o mesmo id, devolve as mesmas partições sem nenhum rebalanceamento. A troca de dono é justamente o que o jogo mostra: com membro estático, ela dependeria do tempo da queda e às vezes nem aconteceria.
