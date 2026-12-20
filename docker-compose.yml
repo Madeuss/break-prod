@@ -1,5 +1,5 @@
 # Local stack for phase 2: one Kafka broker in KRaft mode, Postgres, the topics,
-# the order producer and three consumers in one group.
+# the order producer, three consumers in one group and the game server.
 # docker compose up -d --build   (needs a .env, copy it from .env.example)
 
 name: quebre-a-producao
@@ -129,6 +129,19 @@ services:
       CONSUMER_NAME: consumer-3
     volumes:
       - kill-markers:/markers
+
+  # The only service published to the host: the HTTP API and the WebSocket for the browser.
+  game:
+    <<: *service
+    command: ["python", "-m", "game"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/orders
+      PRODUCER_URL: http://producer:8081
+      HOST: 0.0.0.0
+      PORT: 8090
+    ports:
+      - "127.0.0.1:8090:8090"
 
 volumes:
   postgres:

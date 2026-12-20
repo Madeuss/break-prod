@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS blocked_duplicates (
     blocked_at timestamptz NOT NULL DEFAULT now(),
     consumer   text        NOT NULL
 );
+-- The game server counts both tables per round, several times a second.
+CREATE INDEX IF NOT EXISTS processed_orders_processed_at ON processed_orders (processed_at);
+CREATE INDEX IF NOT EXISTS blocked_duplicates_blocked_at ON blocked_duplicates (blocked_at);
 """
 SCHEMA_LOCK = 7_311  # any constant: makes three consumers starting together create the schema one at a time
 

@@ -6,23 +6,24 @@ from confluent_kafka.admin import AdminClient, OffsetSpec
 from common.order import TOPIC
 
 
-def partition_owners(admin: AdminClient, group: str, topic: str = TOPIC) -> dict[int, str]:
+def partition_owners(admin: AdminClient, group: str, topic: str = TOPIC, timeout: float | None = None) -> dict[int, str]:
     """Partition -> client.id of the member that owns it, as the group coordinator sees it.
     A member that died keeps its partitions here until the session timeout runs out."""
-    description = admin.describe_consumer_groups([group])[group].result()
+    description = admin.describe_consumer_groups([group])[group].result(timeout)
     return {tp.partition: member.client_id
             for member in description.members
             for tp in member.assignment.topic_partitions
             if tp.topic == topic}
 
 
-def partition_lag(admin: AdminClient, group: str, topic: str = TOPIC, partitions: int = 3) -> dict[int, int]:
+def partition_lag(admin: AdminClient, group: str, topic: str = TOPIC, partitions: int = 3,
+                  timeout: float | None = None) -> dict[int, int]:
     """Partition -> messages written but not yet committed by the group."""
     tps = [TopicPartition(topic, p) for p in range(partitions)]
     latest = admin.list_offsets({tp: OffsetSpec.latest() for tp in tps})
-    end = {tp.partition: future.result().offset for tp, future in latest.items()}
+    end = {tp.partition: future.result(timeout).offset for tp, future in latest.items()}
     request = ConsumerGroupTopicPartitions(group, tps)
-    committed = admin.list_consumer_group_offsets([request])[group].result().topic_partitions
+    committed = admin.list_consumer_group_offsets([request])[group].result(timeout).topic_partitions
     # A partition the group never committed counts from the start (auto.offset.reset is earliest).
     done = {tp.partition: max(tp.offset, 0) for tp in committed}
     return {p: end[p] - done.get(p, 0) for p in range(partitions)}

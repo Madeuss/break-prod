@@ -1,12 +1,15 @@
 """End-to-end checks against the containers from docker compose: the producer and the three
 consumers must be running (docker compose up -d --build). Slow: about two minutes."""
 
+import json
 import subprocess
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 from confluent_kafka.admin import AdminClient
+from websockets.sync.client import connect
 
 from common.group_state import partition_lag, partition_owners
 from conftest import BOOTSTRAP
@@ -91,15 +94,98 @@ def test_three_consumers_clear_a_burst_within_the_recovery_break(admin):
     assert seconds < RECOVERY_BREAK_S
 
 
-def test_two_consumers_take_much_longer_on_the_same_burst(admin):
+def test_two_consumers_cannot_clear_the_same_burst_within_the_break(admin):
+    # Three take about 13 s (measured above). Two must clearly miss the 20 s break.
     assert all_three_working(admin)
-    three = time_to_drain(admin, DEFAULT_BURST)
     compose("stop", "consumer-3")
     try:
         assert wait_until(lambda: "consumer-3" not in partition_owners(admin, GROUP_ID).values(), 15)
         two = time_to_drain(admin, DEFAULT_BURST)
     finally:
         compose("start", "consumer-3")
-    print(f"\n{DEFAULT_BURST} cleared in {three:.1f} s with three consumers, {two:.1f} s with two")
-    assert two > 2 * three
+    print(f"\ntwo consumers: {DEFAULT_BURST} cleared in {two:.1f} s")
+    assert two > RECOVERY_BREAK_S + 5
     assert all_three_working(admin)
+
+
+# --- the game server container, on top of the real system ------------------------
+
+GAME = "http://127.0.0.1:8090"
+
+
+@pytest.fixture(scope="module")
+def game(admin):
+    try:
+        httpx.get(f"{GAME}/health", timeout=2).raise_for_status()
+    except httpx.HTTPError:
+        pytest.skip("the game server is not running: docker compose up -d --build")
+    return GAME
+
+
+def new_player():
+    client = httpx.Client(base_url=GAME, timeout=10)
+    client.post("/api/session").raise_for_status()
+    return client
+
+
+def sabotage(client, **body):
+    """Sends a sabotage, waiting out the recovery break or a cooldown if one is in the way."""
+    for _ in range(3):
+        response = client.post("/api/sabotage", json=body)
+        if response.status_code in (409, 429) and response.json().get("error") in ("recovery", "cooldown"):
+            time.sleep(response.json()["retry_after_ms"] / 1000 + 0.5)
+            continue
+        response.raise_for_status()
+        return response.json()
+    raise AssertionError(f"sabotage {body} kept being refused")
+
+
+def watch(client, until, timeout):
+    """Reads the WebSocket until `until(state)` is true; returns (seconds, state)."""
+    started = time.monotonic()
+    cookie = f"session={client.cookies['session']}"
+    with connect("ws://127.0.0.1:8090/ws", additional_headers={"Cookie": cookie}, open_timeout=5) as ws:
+        while time.monotonic() - started < timeout:
+            state = json.loads(ws.recv(timeout=5))
+            if until(state):
+                return time.monotonic() - started, state
+    raise AssertionError("the expected state never showed up")
+
+
+def test_the_game_streams_the_real_group(game):
+    assert all_three_working(AdminClient({"bootstrap.servers": BOOTSTRAP}))
+    # The game samples a fraction of a second behind the AdminClient above, so wait for it to catch up.
+    _, state = watch(new_player(), lambda s: s["healthy"] and
+                     sorted(p["owner"] or "" for p in s["partitions"]) == list(CONSUMERS) and
+                     all(c["process_up"] and c["in_group"] for c in s["consumers"]), 15)
+
+
+def test_a_kill_from_the_game_shows_the_fall_then_the_new_owner(game):
+    admin = AdminClient({"bootstrap.servers": BOOTSTRAP})
+    assert all_three_working(admin)
+    player = new_player()
+    victim = sabotage(player, kind="kill_consumer", target="consumer-1")["target"]
+    down_after, _ = watch(player, lambda s: not consumer(s, victim)["process_up"], 5)
+    moved_after, state = watch(player, lambda s: victim not in [p["owner"] for p in s["partitions"]], 10)
+    back_after, _ = watch(player, lambda s: consumer(s, victim)["in_group"], 30)
+    print(f"\nvia the game: {victim} shown down after {down_after:.1f} s, its partition moved "
+          f"{moved_after:.1f} s later, back in the group {back_after:.1f} s after that")
+    assert down_after < 1.5  # the robot falls at once...
+    assert moved_after > 1  # ...while its partition stays orphaned for a moment
+    assert all(c["process_up"] for c in state["consumers"] if c["name"] != victim)
+
+
+def test_a_burst_from_the_game_scores_the_lag_it_caused(game):
+    assert all_three_working(AdminClient({"bootstrap.servers": BOOTSTRAP}))
+    player = new_player()
+    nickname = player.post("/api/session").json()["nickname"]
+    sabotage(player, kind="burst")
+    _, state = watch(player, lambda s: sum(p["lag"] for p in s["partitions"]) > 300, 10)
+    _, state = watch(player, lambda s: max(p["lag"] for p in s["partitions"]) <= 5, 40)
+    [row] = [r for r in state["scoreboard"] if r["nickname"] == nickname]
+    print(f"\n{nickname}: burst scored {row['lag']} of lag")
+    assert row["lag"] > 300 and row["bursts"] == 1
+
+
+def consumer(state, name):
+    return next(c for c in state["consumers"] if c["name"] == name)

@@ -231,7 +231,7 @@ Para a parte de segurança: o visitante só dispara ações de uma lista fechada
 
 ```sh
 cp .env.example .env                    # e troque a senha
-docker compose up -d --build            # Kafka em 127.0.0.1:9094, Postgres em 127.0.0.1:5433, produtor e 3 consumers
+docker compose up -d --build            # Kafka em 127.0.0.1:9094, Postgres em 127.0.0.1:5433, produtor, 3 consumers e o jogo em 127.0.0.1:8090
 pip install -r services/requirements-dev.txt
 python -m pytest services               # uns 2 minutos; test_stack.py roda contra os containers
 ```
@@ -241,11 +241,18 @@ O código dos serviços fica em `services/`, numa imagem só:
 - `common/group_state.py`: dono de cada partição e lag, lidos pelo AdminClient.
 - `producer/`: ritmo normal de 20 pedidos/s. Comandos internos na porta 8081: `POST /burst`, `/poison` e `/duplicate`, todos com `{"session"}`.
 - `consumer/`: grupo `order-processors`, protocolo novo, sem `group.instance.id`. Comandos internos na porta 8082: `GET /health` e `POST /kill`.
+- `game/`: o servidor do jogo, em FastAPI, na porta 8090. É o único serviço publicado no host.
+  - `POST /api/session` cria o jogador: um apelido aleatório e um cookie `session` HttpOnly, SameSite=Strict.
+  - `POST /api/sabotage {"kind", "target"}` aceita `kill_consumer`, `burst`, `poison` e `duplicate`. O `target` é o nome do consumer e é opcional.
+  - `GET /api/state` e o WebSocket `/ws` entregam o estado, 10 vezes por segundo.
+  - `rules.py` tem a rodada, as cotas e as esperas, puras e testadas com relógio falso.
+  - `monitor.py` consulta o Kafka e o Postgres 4 vezes por segundo. A saúde dos consumers roda num laço separado, para o robô cair na hora mesmo se o Kafka demorar.
+  - `scoreboard.py` é o placar.
 
 Nenhuma porta de comando é publicada no host. Os testes que precisam do Kafka usam tópicos e bancos temporários e são pulados se a pilha estiver fora do ar.
 
 Medido em 19/12/2026, com os containers:
-- **Rajada:** o padrão é de 600 mensagens. Com 3 consumers, o lag zera em uns 13 s. Com 2, leva de 33 a 61 s, conforme os clientes sorteados caem nas partições. Uma rajada de 1000 já passa de 20 s com 3 consumers.
+- **Rajada:** o padrão é de 600 mensagens. Com 3 consumers, o lag zera em uns 13 s. Em uma de umas 15 medições levou 23 s, sem causa achada: a folga dentro dos 20 s não é grande. Com 2, leva de 33 a 61 s, conforme os clientes sorteados caem nas partições. Uma rajada de 1000 já passa de 20 s com 3 consumers.
 - **Mensagem podre:** vai para a `orders.dlq` depois de 5 tentativas, em uns 1,5 s. Se o Postgres cair, o consumer espera ele voltar, em vez de mandar pedidos bons para a DLQ.
 - **Queda:** a partição do consumer derrubado muda de dono em uns 3,6 s, e ele volta ao grupo em uns 11,4 s.
 
@@ -272,6 +279,18 @@ As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
    - Consulta o Kafka umas 4 vezes por segundo.
    - Manda o estado pelo WebSocket 10 vezes por segundo.
    - Os pontos por derrubar um consumer vêm do registro do próprio servidor, não do cabeçalho.
+   - **Ainda são proposta, e só a de derrubar consumer foi decidida:**
+     - espera da rajada: 10 s;
+     - espera da mensagem podre e do duplicado: 5 s;
+     - limite por IP: 10 sabotagens por rodada;
+     - pesos do placar: lag 1, DLQ 50, duplicado 50;
+     - rodadas seguidas, mesmo sem ninguém jogando.
+   - **Placar:**
+     - Rajada: ganha o lag que somou. Se duas estiverem abertas ao mesmo tempo, o lag é dividido pelo tamanho de cada uma.
+     - Queda: ganha o lag que se acumulou nas partições do consumer derrubado até ele voltar.
+     - Mensagem podre: conta as mensagens da sessão na DLQ.
+     - Duplicado: conta os duplicados da sessão barrados no Postgres.
+   - **Medido em 19/12/2026:** pelo WebSocket, o robô aparece caído em até 0,6 s depois do comando, a partição muda de dono uns 2 a 3 s depois e o consumer volta uns 11 s depois do comando. Uma rajada de 600 marca uns 590 de lag.
 5. **Front**
    - Usa o estado do WebSocket e suaviza os números.
    - A `simulacao.js` continua disponível como modo offline.
