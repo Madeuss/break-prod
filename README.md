@@ -49,6 +49,8 @@ flowchart LR
 
 ## Decisions worth a look
 
+Why Kafka at all, for 20 orders per second, is in [ADR 002](docs/adr/002-why-kafka.md). The rest:
+
 **A 3 s session timeout instead of 45 s.** With the new consumer group protocol ([KIP-848](https://cwiki.apache.org/confluence/display/KAFKA/KIP-848%3A+The+Next+Generation+of+the+Consumer+Rebalance+Protocol)), the broker, not the client, owns the session timeout and the heartbeat interval. The defaults are 45 s and 5 s, so a killed consumer would keep its partition for 45 s, a quarter of a round. This stack sets 3 s and 1 s on the broker, and lowers the broker's floors to allow it. Production keeps 45 s for a reason: a GC pause or a network hiccup longer than the timeout gets a healthy consumer declared dead, and every false death costs two rebalances, one when it leaves and one when it returns. Here the failure is the show, and the system is small and controlled.
 
 | Heartbeat | Session timeout | Partition moved after |

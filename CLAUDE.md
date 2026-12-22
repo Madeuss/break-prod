@@ -334,7 +334,7 @@ As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
 
 - README em inglês, com GIF, diagrama e como rodar com `docker compose up`.
 - Vídeo curto do jogo: uma sabotagem de cada tipo e o Kafka se recuperando.
-- Um ADR curto: por que Kafka, e não Redis ou Postgres.
+- Um ADR curto: por que Kafka, e não Redis ou Postgres. Feito: `docs/adr/002-why-kafka.md`.
 - Repositório público, depois de conferir os termos do Tripo (seção Git).
 
 Sem hospedagem, o limite por IP, as cotas e as esperas globais não protegem nada em produção. Ficam no código porque não atrapalham, mostram o cuidado de segurança e voltam a valer se um dia houver demo no ar.
