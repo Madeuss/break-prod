@@ -222,10 +222,10 @@ Todos jogam no mesmo sistema, em rodadas. Regras iniciais:
 
 - **Duração:** 3 minutos por rodada, com todos no mesmo sistema.
 - **Cota:** 5 sabotagens por pessoa a cada rodada.
-- **Espera:** cada tipo de sabotagem tem uma espera global. Para derrubar um consumer, são 15 s. A espera dos outros tipos ainda não foi definida.
-- **Recuperação:** 20 s entre uma rodada e outra, sem sabotagem.
-- **Placar:** conta o estrago medido de verdade, ou seja, o lag, as mensagens na quarentena e os duplicados barrados. A sessão de quem sabotou vai no cabeçalho de cada mensagem.
-- **Acesso:** apelido aleatório, sem login. Há limite por IP e por sessão, e só são aceitas ações de uma lista fechada.
+- **Espera:** cada tipo de sabotagem tem uma espera global: 15 s para derrubar um consumer, 10 s para a rajada, 5 s para a mensagem podre e para o duplicado.
+- **Recuperação:** 20 s entre uma rodada e outra, sem sabotagem. As rodadas seguem sem parar no relógio do servidor, mesmo sem ninguém jogando.
+- **Placar:** conta o estrago medido de verdade, ou seja, o lag, as mensagens na quarentena e os duplicados barrados. A sessão de quem sabotou vai no cabeçalho de cada mensagem. Os pesos fazem cada sabotagem típica valer uns 100 pontos: lag da rajada ÷ 6, lag da queda × 5, e 100 por mensagem na DLQ e por duplicado barrado.
+- **Acesso:** apelido aleatório, sem login. Há limite por sessão (5) e por IP (10 por rodada), e só são aceitas ações de uma lista fechada.
 
 Ideias para virar jogo, ainda **proposta**: energia que limita as sabotagens, combos (banco lento + pico), fases, e o bug que foge da quarentena e corre pela cena.
 
@@ -301,17 +301,13 @@ As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
    - Consulta o Kafka umas 4 vezes por segundo.
    - Manda o estado pelo WebSocket 10 vezes por segundo.
    - Os pontos por derrubar um consumer vêm do registro do próprio servidor, não do cabeçalho.
-   - **Ainda são proposta, e só a de derrubar consumer foi decidida:**
-     - espera da rajada: 10 s;
-     - espera da mensagem podre e do duplicado: 5 s;
-     - limite por IP: 10 sabotagens por rodada;
-     - pesos do placar: lag 1, DLQ 50, duplicado 50;
-     - rodadas seguidas, mesmo sem ninguém jogando.
+   - **Decidido em 22/12/2026:** esperas de 10 s para a rajada e 5 s para a mensagem podre e o duplicado, 10 sabotagens por IP em cada rodada, rodadas seguidas mesmo sem ninguém jogando. Os pesos do placar estão abaixo.
    - **Placar:**
      - Rajada: ganha o lag que somou. Se duas estiverem abertas ao mesmo tempo, o lag é dividido pelo tamanho de cada uma.
      - Queda: ganha o lag que se acumulou nas partições do consumer derrubado até ele voltar.
      - Mensagem podre: conta as mensagens da sessão na DLQ.
      - Duplicado: conta os duplicados da sessão barrados no Postgres.
+     - **Pesos (22/12/2026):** medido na pilha, uma rajada de 600 soma uns 590 de lag e uma queda uns 22 (três medições: 22, 22 e 21). Para cada sabotagem típica valer uns 100 pontos: lag da rajada ÷ 6, lag da queda × 5, mensagem na DLQ 100, duplicado 100. Só com o estrago bruto, a rajada seria a única sabotagem que vale a pena. Na pilha, uma rajada rendeu 98 pontos.
    - **Medido em 19/12/2026:** pelo WebSocket, o robô aparece caído em até 0,6 s depois do comando, a partição muda de dono uns 2 a 3 s depois e o consumer volta uns 11 s depois do comando. Uma rajada de 600 marca uns 590 de lag.
 5. **Front**
    - Usa o estado do WebSocket e suaviza os números.

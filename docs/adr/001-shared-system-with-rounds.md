@@ -84,8 +84,9 @@ The current prototype already does this. It stays as an offline mode, but it doe
 - **There are no accounts, so abuse is contained by limits.** There are per-IP and per-session limits, a closed list of actions and random nicknames. Since visitors write no text, there is nothing to moderate.
 - **The state is shared.** The game server is the only source of the round rules, such as the clock, quotas and cooldowns. If it restarts, the round in progress is lost, and that is acceptable.
 
-### Still open
+### Settled later (2026-12-22)
 
-- The global cooldown for the other kinds of sabotage.
-- The exact scoring formula.
-- What happens when nobody is playing: do rounds stop or keep running?
+- **Cooldowns of the other kinds:** 10 s for a burst, 5 s for a poison message and for a duplicate. A burst takes about 13 s to drain, so two can pile up, but not an endless stream.
+- **Per-IP limit:** 10 sabotages per round, two sessions' worth. Opening more tabs gains nothing, and two people on the same network can still both play.
+- **Scoring formula:** each kind is weighted so a typical sabotage is worth about 100 points. Measured on the stack, a burst of 600 adds about 590 of lag and a kill about 22. The weights are therefore burst lag ÷ 6, kill lag × 5, and 100 for each message in quarantine and each blocked duplicate. With raw damage alone, the burst would be the only sabotage worth playing, and the scoreboard would hide the other three lessons.
+- **When nobody is playing:** rounds keep running back to back on the server's clock. Pausing saves nothing, because the producer sends 20 orders per second either way. Everyone who connects sees the same round.

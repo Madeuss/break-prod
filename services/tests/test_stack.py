@@ -191,8 +191,8 @@ def test_a_burst_from_the_game_scores_the_lag_it_caused(game):
     _, state = watch(player, lambda s: sum(p["lag"] for p in s["partitions"]) > 300, 10)
     _, state = watch(player, lambda s: max(p["lag"] for p in s["partitions"]) <= 5, 40)
     [row] = [r for r in state["scoreboard"] if r["nickname"] == nickname]
-    print(f"\n{nickname}: burst scored {row['lag']} of lag")
-    assert row["lag"] > 300 and row["bursts"] == 1
+    print(f"\n{nickname}: burst scored {row['burst_lag']} of lag, {row['score']} points")
+    assert row["burst_lag"] > 300 and row["bursts"] == 1
 
 
 def consumer(state, name):

@@ -7,7 +7,9 @@
 - Poison: messages of that session in the dead letter queue (read from Kafka).
 - Duplicate: duplicates of that session blocked by the database (read from Postgres).
 
-The scoring formula is still an open decision: the weights are a proposal.
+Each kind is weighted so one typical sabotage is worth about 100 points (decided 2026-12-22): measured on
+the stack, a 600-message burst adds about 590 of lag, a kill about 22, a poison message puts 1 in the DLQ
+and a duplicate gets 1 blocked. Raw damage alone would make the burst the only sabotage worth playing.
 """
 
 from dataclasses import dataclass
@@ -16,7 +18,7 @@ from game.monitor import Snapshot
 
 QUIET_LAG = 10  # a burst is over once the lag is back to within this of where it started
 MAX_WINDOW_SECONDS = 180
-WEIGHTS = {"lag": 1, "dlq": 50, "duplicates": 50}  # proposal
+WEIGHTS = {"burst_lag": 1 / 6, "kill_lag": 5, "dlq": 100, "duplicates": 100}
 
 
 @dataclass
@@ -44,7 +46,8 @@ class _Kill:
 @dataclass
 class Tally:
     nickname: str
-    lag: int = 0
+    burst_lag: int = 0
+    kill_lag: int = 0
     dlq: int = 0
     duplicates: int = 0
     kills: int = 0
@@ -53,7 +56,8 @@ class Tally:
 
     @property
     def score(self) -> int:
-        return self.lag * WEIGHTS["lag"] + self.dlq * WEIGHTS["dlq"] + self.duplicates * WEIGHTS["duplicates"]
+        return round(self.burst_lag * WEIGHTS["burst_lag"] + self.kill_lag * WEIGHTS["kill_lag"]
+                     + self.dlq * WEIGHTS["dlq"] + self.duplicates * WEIGHTS["duplicates"])
 
 
 class Scoreboard:
@@ -89,7 +93,7 @@ class Scoreboard:
             for burst in open_bursts:
                 share = round(excess * burst.count / in_flight)
                 if share > burst.peak:
-                    self._credit_lag(burst.round, burst.session, share - burst.peak)
+                    self._credit(burst.round, burst.session, "burst_lag", share - burst.peak)
                     burst.peak = share
         self.bursts = [b for b in open_bursts
                        if not (now - b.started_at > 2 and snapshot.total_lag <= b.baseline + QUIET_LAG)]
@@ -100,7 +104,7 @@ class Scoreboard:
         for kill in self.kills:
             damage = max(0, sum(lag.get(p, 0) for p in kill.partitions) - kill.lag_at_kill)
             if damage > kill.peak:
-                self._credit_lag(kill.round, kill.session, damage - kill.peak)
+                self._credit(kill.round, kill.session, "kill_lag", damage - kill.peak)
                 kill.peak = damage
             victim = state.get(kill.consumer, {})
             kill.seen_down = kill.seen_down or not victim.get("process_up", True)
@@ -109,10 +113,10 @@ class Scoreboard:
                 still_open.append(kill)
         self.kills = still_open
 
-    def _credit_lag(self, round_number: int, session: str, amount: int):
+    def _credit(self, round_number: int, session: str, field: str, amount: int):
         tally = self.tallies.get((round_number, session))
         if tally is not None:
-            tally.lag += amount
+            setattr(tally, field, getattr(tally, field) + amount)
 
     def _refresh(self, session: str, tally: Tally, snapshot: Snapshot | None):
         if snapshot is not None:
@@ -132,7 +136,8 @@ class Scoreboard:
             if number != round_number:
                 continue
             self._refresh(session, tally, snapshot)
-            rows.append({"nickname": tally.nickname, "score": tally.score, "lag": tally.lag, "dlq": tally.dlq,
+            rows.append({"nickname": tally.nickname, "score": tally.score, "burst_lag": tally.burst_lag,
+                         "kill_lag": tally.kill_lag, "dlq": tally.dlq,
                          "duplicates": tally.duplicates, "kills": tally.kills, "bursts": tally.bursts})
         rows.sort(key=lambda r: r["score"], reverse=True)
         return rows[:limit]

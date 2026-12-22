@@ -20,7 +20,8 @@ def test_a_burst_is_credited_with_the_lag_it_added():
     for t, lags in enumerate([[150, 150, 150], [200, 210, 190], [100, 90, 80], [2, 2, 2]], start=1):
         board.observe(snapshot(lags), now=t * 3)
     [row] = board.standings(1, snapshot([2, 2, 2]))
-    assert row["nickname"] == "Tatu Veloz" and row["lag"] == 600 - 6 and row["bursts"] == 1
+    assert row["nickname"] == "Tatu Veloz" and row["burst_lag"] == 600 - 6 and row["bursts"] == 1
+    assert row["score"] == 99 and row["kill_lag"] == 0  # 594 / 6: a typical burst is worth about 100
     assert board.bursts == []  # closed once the lag was back to where it started
 
 
@@ -29,7 +30,7 @@ def test_overlapping_bursts_split_the_lag_by_size():
     board.burst_sent(1, "big", "A", 600, snapshot([0, 0, 0]), now=0)
     board.burst_sent(1, "small", "B", 200, snapshot([0, 0, 0]), now=0)
     board.observe(snapshot([300, 300, 200]), now=1)
-    rows = {r["nickname"]: r["lag"] for r in board.standings(1, None)}
+    rows = {r["nickname"]: r["burst_lag"] for r in board.standings(1, None)}
     assert rows == {"A": 600, "B": 200}
 
 
@@ -41,7 +42,8 @@ def test_a_kill_is_credited_with_the_lag_on_the_victims_partitions_until_it_retu
     board.observe(snapshot([10, 1, 1], owners=("consumer-2", "consumer-2", "consumer-3"), down=("consumer-1",)), now=8)
     board.observe(snapshot([3, 1, 1]), now=12)  # back in the group
     [row] = board.standings(1, None)
-    assert row["lag"] == 35 and row["kills"] == 1
+    assert row["kill_lag"] == 35 and row["kills"] == 1
+    assert row["score"] == 175 and row["burst_lag"] == 0  # 35 x 5: a typical kill (22) is worth about 100
     assert board.kills == []
 
 
@@ -49,7 +51,7 @@ def test_dlq_and_duplicates_come_from_the_measured_counts():
     board = Scoreboard()
     board.sabotaged(1, "s1", "Arara Livre")
     [row] = board.standings(1, snapshot([0, 0, 0], dlq={"s1": 1}, duplicates={"s1": 2, "someone-else": 9}))
-    assert (row["dlq"], row["duplicates"], row["score"]) == (1, 2, 150)
+    assert (row["dlq"], row["duplicates"], row["score"]) == (1, 2, 300)
 
 
 def test_the_board_is_per_round():

@@ -11,9 +11,9 @@ class Rules:
     round_seconds: float = 180
     recovery_seconds: float = 20
     sabotages_per_session: int = 5
-    # Proposal, not decided yet: stops one person opening many tabs to get more sabotages.
+    # Two sessions' worth: stops one person opening many tabs, still lets two people share a network.
     sabotages_per_ip: int = 10
-    # Global cooldowns, shared by every player. Only kill_consumer (15 s) is decided; the rest are proposals.
+    # Global cooldowns, shared by every player. A burst takes about 13 s to drain, so two can pile up, not more.
     cooldowns: dict[str, float] = field(default_factory=lambda: {
         "kill_consumer": 15, "burst": 10, "poison": 5, "duplicate": 5})
 
