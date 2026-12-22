@@ -243,7 +243,7 @@ Para a parte de segurança: o visitante só dispara ações de uma lista fechada
 cp .env.example .env                    # e troque a senha
 docker compose up -d --build            # Kafka em 127.0.0.1:9094, Postgres em 127.0.0.1:5433, produtor, 3 consumers e o jogo em 127.0.0.1:8090
 pip install -r services/requirements-dev.txt
-python -m pytest services               # uns 2 minutos; test_stack.py roda contra os containers
+python -m pytest services               # uns 40 s sem a pilha, uns 2 min com ela (test_stack.py)
 node --test "web/tests/*.test.js"       # o modo ao vivo do front, sem navegador
 # jogar: http://127.0.0.1:8090/
 ```
@@ -262,7 +262,11 @@ O código dos serviços fica em `services/`, numa imagem só:
   - `monitor.py` consulta o Kafka e o Postgres 4 vezes por segundo. A saúde dos consumers roda num laço separado, para o robô cair na hora mesmo se o Kafka demorar.
   - `scoreboard.py` é o placar.
 
-Nenhuma porta de comando é publicada no host. Os testes que precisam do Kafka usam tópicos e bancos temporários e são pulados se a pilha estiver fora do ar.
+Nenhuma porta de comando é publicada no host.
+
+Os testes rodam em duas camadas:
+- **Integração** (`test_infra`, `test_producer`, `test_consumer`, `test_monitor`): o `conftest.py` sobe um Kafka e um Postgres próprios com testcontainers, uma vez por execução e só se algum teste pedir. Os dois saem do `docker-compose.yml`: a imagem, as variáveis do broker e o script do serviço `topics`. Mudou o Compose, o teste mudou junto. Só precisam do Docker, sem a pilha e sem `.env`. Cada teste usa tópicos e bancos temporários. Sem Docker, são pulados.
+- **Ponta a ponta** (`test_stack.py`): roda contra a pilha do Compose no ar, com os serviços de verdade, e é pulado se ela estiver fora.
 
 Medido em 19/12/2026, com os containers:
 - **Rajada:** o padrão é de 600 mensagens. Com 3 consumers, o lag zera em uns 13 s. Em uma de umas 15 medições levou 23 s, sem causa achada: a folga dentro dos 20 s não é grande. Com 2, leva de 33 a 61 s, conforme os clientes sorteados caem nas partições. Uma rajada de 1000 já passa de 20 s com 3 consumers.
@@ -315,6 +319,8 @@ As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
      - No ritmo normal, a esteira mostra o fluxo: as caixas levam uns 3 s da loja ao robô, mas o consumer confirma em milissegundos. Por isso pode haver caixas na esteira com o contador perto de zero.
    - **Medido no navegador:** a queda aparece 0,1 s depois do clique, a partição muda de dono 2,5 s depois e o consumer volta aos 11 s. A caixa roxa chega às mãos do robô 1,6 s depois do clique.
 6. **Testes de integração** com o Kafka de verdade, usando testcontainers.
+   - **Como ficou (21/12/2026):** os testes de produtor, consumer, infraestrutura e monitor não dependem mais da pilha. O broker do teste sobe com a configuração do Compose, então o `test_infra` confere o timeout de 3 s e os tópicos que o jogo usa de verdade. O monitor ganhou um teste próprio contra Kafka e Postgres reais: offsets, DLQ por partição de origem, duplicados por partição e o corte da rodada.
+   - **Medido:** sem a pilha, 60 testes em 38 s, sendo uns 15 s para subir os dois containers. Com a pilha no ar, 68 em 2 min 9 s, sem conflito de porta.
 
 **Não use `group.instance.id`.** Com ele, o consumer vira membro estático. O grupo segura as partições dele até o session timeout vencer e, se ele voltar antes disso com o mesmo id, devolve as mesmas partições sem nenhum rebalanceamento. A troca de dono é justamente o que o jogo mostra: com membro estático, ela dependeria do tempo da queda e às vezes nem aconteceria.
 

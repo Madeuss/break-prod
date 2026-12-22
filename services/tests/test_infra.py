@@ -1,4 +1,4 @@
-"""Checks the stack from docker-compose.yml. Needs `docker compose up -d` first."""
+"""The broker and topics exactly as docker-compose.yml configures them, started by testcontainers (conftest.py)."""
 
 import uuid
 

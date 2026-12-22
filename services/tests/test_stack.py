@@ -12,11 +12,11 @@ from confluent_kafka.admin import AdminClient
 from websockets.sync.client import connect
 
 from common.group_state import partition_lag, partition_owners
-from conftest import BOOTSTRAP
 from consumer.settings import GROUP_ID
 from producer.producer import DEFAULT_BURST, Producer
 
 ROOT = Path(__file__).parents[2]
+BOOTSTRAP = "127.0.0.1:9094"  # the broker of the compose stack, published on the host
 CONSUMERS = ("consumer-1", "consumer-2", "consumer-3")
 RECOVERY_BREAK_S = 20
 

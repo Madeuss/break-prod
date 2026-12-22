@@ -1,2 +1,5 @@
 -r requirements.txt
 pytest>=8
+# integration tests: Kafka and Postgres in throwaway containers, built from docker-compose.yml
+testcontainers>=4.15
+pyyaml>=6
