@@ -331,7 +331,7 @@ As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
 ### Decisões em aberto
 
 1. React Three Fiber ou Three.js puro.
-2. Nome final em inglês, para vagas de fora.
+2. ~~Nome final em inglês~~: **Kafkaesque** (decidido em 22/12/2026). A palavra é do inglês comum, o trocadilho é com o caos. Evitar "Kafka" sozinho no nome, que é marca da Apache: o README traz o aviso de marca no fim.
 
 ### O que precisa estar pronto para o post
 

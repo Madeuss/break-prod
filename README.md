@@ -1,4 +1,4 @@
-# Break Prod
+# Kafkaesque
 
 A 3D browser game where you sabotage a real order system and watch Kafka recover.
 
@@ -6,7 +6,7 @@ Every robot on screen is a real Kafka consumer. When a robot falls, a consumer p
 
 ![A consumer is killed and its partition moves to another robot, a burst fills the belts and drains, a poison message goes to the dead letter queue and a duplicate is blocked](docs/media/demo.gif)
 
-The interface is in Portuguese (the game's name is *Quebre a Produção*); the code and docs are in English.
+The interface is in Portuguese, where the game is called *Quebre a Produção*. The code and docs are in English.
 
 ## The sabotages
 
@@ -117,3 +117,5 @@ Kafka 4.4 (KRaft, single broker) · Postgres 18 · Python with confluent-kafka, 
 ## License
 
 [MIT](LICENSE). The 3D models in `assets/` are AI-generated and keep the AI-generated content label in their metadata.
+
+Apache Kafka and Kafka are trademarks of the Apache Software Foundation. This project is not affiliated with or endorsed by it.
