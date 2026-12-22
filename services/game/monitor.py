@@ -10,7 +10,7 @@ import threading
 import time
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 import psycopg
@@ -163,7 +163,7 @@ class Monitor:
         )
 
     def _database(self, round_start: float, errors: list[str]):
-        since = datetime.fromtimestamp(round_start, timezone.utc)
+        since = datetime.fromtimestamp(round_start, UTC)
         try:
             if self.db is None or self.db.closed:
                 self.db = psycopg.connect(self.database_url, autocommit=True, connect_timeout=2)

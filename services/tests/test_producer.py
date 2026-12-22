@@ -13,7 +13,6 @@ from conftest import read_all
 from producer.commands import command_server, serve_in_background
 from producer.producer import MAX_BURST, Producer
 
-
 # --- without Kafka -------------------------------------------------------------
 
 def test_an_order_survives_the_round_trip():

@@ -111,7 +111,7 @@ def test_only_listed_sabotages_and_targets(game):
 
 
 def test_kill_hits_the_chosen_consumer_and_then_cools_down_for_everyone(game):
-    client, clock, monitor, commands = game
+    client, clock, _monitor, commands = game
     client.post("/api/session")
     assert client.post("/api/sabotage", json={"kind": "kill_consumer", "target": "consumer-2"}).json()["target"] == "consumer-2"
     assert commands.calls == [("kill", "consumer-2")]

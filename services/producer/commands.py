@@ -33,7 +33,7 @@ def command_server(producer: Producer, host: str, port: int) -> ThreadingHTTPSer
             try:
                 body = json.loads(self.rfile.read(length))
                 if not isinstance(body, dict):
-                    raise ValueError("body must be an object")
+                    raise ValueError("body must be an object")  # noqa: TRY004 - answered as a 400, like any bad body
                 result = route(body)
             except (ValueError, KeyError, TypeError) as error:
                 return self.reply(400, {"error": str(error)})

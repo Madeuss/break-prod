@@ -1,7 +1,9 @@
 """End-to-end checks against the containers from docker compose: the producer and the three
-consumers must be running (docker compose up -d --build). Slow: about two minutes."""
+consumers must be running (docker compose up -d --build). Slow: about two minutes.
+Without the stack these tests are skipped, unless REQUIRE_STACK is set, as in the CI job that starts it."""
 
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -21,6 +23,12 @@ CONSUMERS = ("consumer-1", "consumer-2", "consumer-3")
 RECOVERY_BREAK_S = 20
 
 
+def skip_or_fail(reason):
+    if os.environ.get("REQUIRE_STACK"):
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
 def compose(*args, check=True):
     return subprocess.run(["docker", "compose", *args], cwd=ROOT, capture_output=True, text=True,
                           check=check, timeout=60)
@@ -31,9 +39,9 @@ def admin():
     try:
         running = compose("ps", "--status", "running", "--services", check=False).stdout.split()
     except (OSError, subprocess.TimeoutExpired):
-        pytest.skip("docker is not available")
+        skip_or_fail("docker is not available")
     if not set(CONSUMERS) <= set(running):
-        pytest.skip("the consumers are not running: docker compose up -d --build")
+        skip_or_fail("the consumers are not running: docker compose up -d --build")
     return AdminClient({"bootstrap.servers": BOOTSTRAP})
 
 
@@ -118,7 +126,7 @@ def game(admin):
     try:
         httpx.get(f"{GAME}/health", timeout=2).raise_for_status()
     except httpx.HTTPError:
-        pytest.skip("the game server is not running: docker compose up -d --build")
+        skip_or_fail("the game server is not running: docker compose up -d --build")
     return GAME
 
 
@@ -155,7 +163,7 @@ def watch(client, until, timeout):
 def test_the_game_streams_the_real_group(game):
     assert all_three_working(AdminClient({"bootstrap.servers": BOOTSTRAP}))
     # The game samples a fraction of a second behind the AdminClient above, so wait for it to catch up.
-    _, state = watch(new_player(), lambda s: s["healthy"] and
+    _, _state = watch(new_player(), lambda s: s["healthy"] and
                      sorted(p["owner"] or "" for p in s["partitions"]) == list(CONSUMERS) and
                      all(c["process_up"] and c["in_group"] for c in s["consumers"]), 15)
 

@@ -11,7 +11,6 @@ from consumer.consumer import OrderConsumer
 from consumer.downtime import clear_marker, mark_killed, remaining_downtime
 from consumer.settings import Settings
 
-
 # --- without Kafka -------------------------------------------------------------
 
 def test_retries_must_add_up_to_under_two_seconds():

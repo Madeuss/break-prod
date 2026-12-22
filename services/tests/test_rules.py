@@ -2,7 +2,7 @@
 
 import pytest
 
-from game.players import RateLimit, Players, random_nickname
+from game.players import Players, RateLimit, random_nickname
 from game.rules import Referee, Refused, Rules
 
 START = 1_000.0

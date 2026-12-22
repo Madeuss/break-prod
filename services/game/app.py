@@ -75,7 +75,7 @@ def create_app(settings: Settings, referee: Referee, monitor: Monitor, commands:
                 message = json.dumps(state | {"you": you(player, now)})
                 try:
                     await asyncio.wait_for(websocket.send_text(message), timeout=0.5)
-                except Exception:
+                except Exception:  # noqa: BLE001 - any failure to send means the same
                     sockets.pop(websocket, None)  # slow or gone: the client reconnects
             next_at += period
             await asyncio.sleep(max(0.0, next_at - time.monotonic()))

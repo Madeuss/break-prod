@@ -62,7 +62,11 @@ A página é ao vivo por padrão. `?offline` força a simulação, e `?manual` t
 - Depois, perguntar nome e se o repositório começa privado ou público, e criar com `gh repo create`. Sugestão: privado até ter demo no ar.
 - Antes de deixar público, conferir nos termos do Tripo se o plano usado permite publicar os modelos e se exige crédito.
 - Commits pequenos, no padrão Conventional Commits.
-- CI no GitHub Actions: type-check, lint, testes e build.
+- CI no GitHub Actions (`.github/workflows/ci.yml`), em todo push no `main` e em todo pull request, com três jobs em paralelo:
+  - `web`: os testes do front, no Node 22.
+  - `services`: o lint com `ruff` e os testes de unidade e de integração. Os de integração sobem os próprios containers. Na CI, sem Docker eles falham em vez de serem pulados.
+  - `stack`: monta a imagem, sobe a pilha inteira com um `.env` descartável e roda o `test_stack.py` com `REQUIRE_STACK=1`, que também transforma o pulo em falha. Se falhar, mostra os logs da pilha.
+  - Ainda não há checagem de tipos: os serviços não usam um verificador, e o front é JavaScript puro.
 
 ## Peças
 
@@ -244,6 +248,7 @@ cp .env.example .env                    # e troque a senha
 docker compose up -d --build            # Kafka em 127.0.0.1:9094, Postgres em 127.0.0.1:5433, produtor, 3 consumers e o jogo em 127.0.0.1:8090
 pip install -r services/requirements-dev.txt
 python -m pytest services               # uns 40 s sem a pilha, uns 2 min com ela (test_stack.py)
+ruff check services                     # o lint, o mesmo da CI
 node --test "web/tests/*.test.js"       # o modo ao vivo do front, sem navegador
 # jogar: http://127.0.0.1:8090/
 ```

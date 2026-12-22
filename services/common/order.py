@@ -4,7 +4,7 @@ import json
 import random
 import uuid
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 TOPIC = "orders"
 DLQ_TOPIC = "orders.dlq"
@@ -42,7 +42,7 @@ def new_order(rng: random.Random = random) -> Order:
         id=str(uuid.uuid4()),
         customer=f"customer-{rng.randrange(CUSTOMERS):02d}",
         amount_cents=rng.randrange(1_000, 50_000),
-        created_at=datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        created_at=datetime.now(UTC).isoformat(timespec="milliseconds"),
     )
 
 

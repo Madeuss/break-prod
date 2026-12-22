@@ -74,7 +74,7 @@ class OrderConsumer:
                     self.counts["duplicates"] += 1
                     log("duplicate_blocked", order=order.id, session=headers.get(SESSION_HEADER))
                 return
-            except Exception as error:  # anything but a lost database connection counts as a failed attempt
+            except Exception as error:  # noqa: BLE001 - anything but a lost database connection is a failed attempt
                 if delay is None:
                     self._dead_letter(message, error, attempt, started)
                     return

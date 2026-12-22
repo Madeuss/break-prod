@@ -6,6 +6,7 @@ that creates the topics), so these tests check the configuration the game runs w
 They need Docker and nothing else: not the compose stack, not a .env. test_stack.py is different,
 it checks the running compose stack end to end."""
 
+import os
 import re
 import socket
 import threading
@@ -59,6 +60,9 @@ def docker():
         from testcontainers.core.docker_client import DockerClient
         DockerClient().client.ping()
     except Exception as error:  # no daemon, no socket, no permission: all mean the same here
+        # Locally a missing Docker skips these tests; in CI it must fail, or the run would pass on nothing.
+        if os.environ.get("CI"):
+            raise
         pytest.skip(f"Docker is not available for the integration tests: {error}")
     return DockerContainer
 
@@ -136,7 +140,7 @@ def make_topic(admin):
         return name
 
     yield make
-    for name, future in admin.delete_topics(created).items():
+    for future in admin.delete_topics(created).values():
         future.result()
 
 
