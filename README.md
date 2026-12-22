@@ -113,3 +113,7 @@ ferramentas/    scripts that clean up and check the generated models
 ## Built with
 
 Kafka 4.4 (KRaft, single broker) · Postgres 18 · Python with confluent-kafka, FastAPI and psycopg · Three.js · Docker Compose · GitHub Actions. The robot and most of the props were generated with [Tripo](https://www.tripo3d.ai/) from reference drawings, then cleaned up with the scripts in `ferramentas/`.
+
+## License
+
+[MIT](LICENSE). The 3D models in `assets/` are AI-generated and keep the AI-generated content label in their metadata.
