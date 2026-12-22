@@ -335,9 +335,9 @@ As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
 
 ### O que precisa estar pronto para o post
 
-- README em inglês, com GIF, diagrama e como rodar com `docker compose up`.
-- Vídeo curto do jogo: uma sabotagem de cada tipo e o Kafka se recuperando.
+- README em inglês, com GIF, diagrama e como rodar com `docker compose up`. Feito, o GIF é `docs/media/demo.gif`.
+- Vídeo curto do jogo: uma sabotagem de cada tipo e o Kafka se recuperando. Feito em 22/12/2026: `media-src/demo-linkedin.mp4` (37 s, 1280×720, fora do Git). Para gravar de novo, com a pilha no ar: `python media-src/record.py <pasta>`. Ele abre um Chrome sem janela, espera uma rodada com tempo, clica nos quatro botões e salva os quadros com `frames.txt` para o `ffmpeg -f concat`.
 - Um ADR curto: por que Kafka, e não Redis ou Postgres. Feito: `docs/adr/002-why-kafka.md`.
-- Repositório público, depois de conferir os termos do Tripo (seção Git).
+- Repositório público. Feito em 22/12/2026, depois de conferir os termos do Tripo (seção Git) e o histórico sem segredos.
 
 Sem hospedagem, o limite por IP, as cotas e as esperas globais não protegem nada em produção. Ficam no código porque não atrapalham, mostram o cuidado de segurança e voltam a valer se um dia houver demo no ar.
