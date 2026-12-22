@@ -60,7 +60,10 @@ A página é ao vivo por padrão. `?offline` força a simulação, e `?manual` t
 
 - `git init`, branch `main`, primeiro commit com esta pasta inteira. São uns 20 MB, não precisa de Git LFS.
 - Depois, perguntar nome e se o repositório começa privado ou público, e criar com `gh repo create`. Sugestão: privado até o post sair.
-- Antes de deixar público, conferir nos termos do Tripo se o plano usado permite publicar os modelos e se exige crédito.
+- **Termos do Tripo, conferidos em 22/12/2026** (Terms of User Agreement de 13/11/2026):
+  - O que se gera com assinatura paga é seu e pode ser publicado e distribuído, até para uso comercial (seção 5.2.2). O que se gera no plano grátis fica em domínio público (5.2.1). Crédito ao Tripo não é exigido em nenhum dos dois.
+  - **Não se pode remover a etiqueta de conteúdo gerado por IA** (3.2). O Tripo grava um campo `AIGC` no `asset.extras` do GLB, e o trimesh o descarta ao exportar. Por isso, o `tratar.py` chama `ferramentas/ai_label.py` no fim, que devolve a etiqueta sem mexer nos dados binários. Para conferir os modelos prontos: `python ferramentas/ai_label.py`.
+- As imagens de `assets/referencias/` vieram do Gemini. O Google não reivindica a autoria do conteúdo gerado (termos adicionais de IA generativa). As imagens não têm marca d'água visível. A marca invisível (SynthID) fica nos pixels, então não recorte nem reprocesse as imagens com a intenção de removê-la.
 - Commits pequenos, no padrão Conventional Commits.
 - CI no GitHub Actions (`.github/workflows/ci.yml`), em todo push no `main` e em todo pull request, com três jobs em paralelo:
   - `web`: os testes do front, no Node 22.

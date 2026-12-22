@@ -9,6 +9,7 @@ import cv2
 import networkx as nx
 import numpy as np
 import trimesh
+from ai_label import copy_ai_label, tripo_sources
 from nucleo import COR_CREME, COR_TELA, achar_tela, bloco, componentes, fechar_abertura, montar, pintar, soldar, tampao, texels_3d, textura
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -261,4 +262,7 @@ if __name__ == "__main__":
         raise SystemExit("uso: python ferramentas/tratar.py " + "|".join(PECAS))
     nome = sys.argv[1]
     orig = RAIZ / "assets/tripo" / nome
-    montar(orig / "malha.glb", orig / "textura.glb", str(RAIZ / "assets/modelos" / f"{nome}.glb"), **PECAS[nome])
+    saida = RAIZ / "assets/modelos" / f"{nome}.glb"
+    montar(orig / "malha.glb", orig / "textura.glb", str(saida), **PECAS[nome])
+    # trimesh drops Tripo's AI-generated content label on export; its terms require keeping it.
+    copy_ai_label(tripo_sources(nome), saida)
