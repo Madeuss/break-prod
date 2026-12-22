@@ -1,8 +1,8 @@
 # Quebre a Produção
 
-Jogo web em 3D, projeto de portfólio público. O visitante sabota um sistema de pedidos de verdade (isolado e com limites) e vê o Kafka se recuperar. Se o robô caiu na tela, é porque um consumer caiu no servidor.
+Jogo web em 3D, projeto de estudo para mostrar num post no LinkedIn. Roda na máquina, com `docker compose up`: **não vai ser hospedado** (decidido em 22/12/2026), então o post leva vídeo ou GIF do jogo e o link do repositório. O jogador sabota um sistema de pedidos de verdade (isolado e com limites) e vê o Kafka se recuperar. Se o robô caiu na tela, é porque um consumer caiu no servidor.
 
-Público: recrutador, que precisa entender em 30 segundos, e entrevistador técnico, que vai querer ver a arquitetura.
+Público: quem vê o post, que precisa entender em 30 segundos pelo vídeo, e quem abre o repositório, que vai querer ver a arquitetura e rodar.
 
 Converse em português do Brasil. **Todo o código em inglês**: nomes de arquivos e pastas, identificadores, variáveis de ambiente, tabelas, tópicos, comentários, docstrings e documentação técnica (README, ADR). Só os textos da interface ficam em português por enquanto. Código antigo em português (`ferramentas/`, os nomes dos arquivos e nós dos modelos) não é motivo para continuar em português.
 
@@ -59,7 +59,7 @@ A página é ao vivo por padrão. `?offline` força a simulação, e `?manual` t
 ## Git
 
 - `git init`, branch `main`, primeiro commit com esta pasta inteira. São uns 20 MB, não precisa de Git LFS.
-- Depois, perguntar nome e se o repositório começa privado ou público, e criar com `gh repo create`. Sugestão: privado até ter demo no ar.
+- Depois, perguntar nome e se o repositório começa privado ou público, e criar com `gh repo create`. Sugestão: privado até o post sair.
 - Antes de deixar público, conferir nos termos do Tripo se o plano usado permite publicar os modelos e se exige crédito.
 - Commits pequenos, no padrão Conventional Commits.
 - CI no GitHub Actions (`.github/workflows/ci.yml`), em todo push no `main` e em todo pull request, com três jobs em paralelo:
@@ -237,7 +237,7 @@ Um fluxo de pedidos, quatro sabotagens, mapa ao vivo e um único broker.
 - **Serviços:** Python com FastAPI. Produtor, consumers e um serviço que junta o estado (lag, donos das partições, processados) e transmite por WebSocket.
 - **Infra local:** Docker Compose com Kafka em modo KRaft e Postgres.
 - **Tópicos:** `orders` com 3 partições e chave por cliente, `orders.dlq`. Consumer idempotente, com chave única no Postgres.
-- **Observabilidade:** OpenTelemetry e Grafana, com link público somente leitura.
+- **Observabilidade:** OpenTelemetry e Grafana, rodando junto da pilha local.
 
 Para a parte de segurança: o visitante só dispara ações de uma lista fechada, com limite por IP e por sessão. Nenhum texto dele chega ao shell, ao Docker ou ao Kafka. A sabotagem de consumer deve encerrar o processo por um comando interno, sem expor o socket do Docker.
 
@@ -327,10 +327,14 @@ As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
 
 ### Decisões em aberto
 
-1. Onde hospedar e qual o teto de custo por mês.
-2. React Three Fiber ou Three.js puro.
-3. Nome final em inglês, para vagas de fora.
+1. React Three Fiber ou Three.js puro.
+2. Nome final em inglês, para vagas de fora.
 
-### O que precisa estar pronto para publicar
+### O que precisa estar pronto para o post
 
-Demo no ar, README em inglês com GIF e diagrama, teste de carga com números reais, custo mensal e um ADR curto: por que Kafka, e não Redis ou Postgres.
+- README em inglês, com GIF, diagrama e como rodar com `docker compose up`.
+- Vídeo curto do jogo: uma sabotagem de cada tipo e o Kafka se recuperando.
+- Um ADR curto: por que Kafka, e não Redis ou Postgres.
+- Repositório público, depois de conferir os termos do Tripo (seção Git).
+
+Sem hospedagem, o limite por IP, as cotas e as esperas globais não protegem nada em produção. Ficam no código porque não atrapalham, mostram o cuidado de segurança e voltam a valer se um dia houver demo no ar.
