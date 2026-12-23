@@ -4,9 +4,7 @@ A 3D browser game where you sabotage a real order system and watch Kafka recover
 
 Every robot on screen is a real Kafka consumer. When a robot falls, a consumer process just died on the server; when another robot walks over to its belt, the consumer group really reassigned that partition. Nothing in live mode is simulated: the boxes, the counters and the scoreboard come from the broker's offsets and from Postgres.
 
-![A consumer is killed and its partition moves to another robot, a burst fills the belts and drains, a poison message goes to the dead letter queue and a duplicate is blocked](docs/media/demo.gif)
-
-The interface is in Portuguese, where the game is called *Quebre a Produção*. The code and docs are in English.
+![A consumer is killed and its partition moves to another robot, a poison message goes to the dead letter queue, a duplicate is blocked, and a burst fills the belts and drains back to zero](docs/media/demo.gif)
 
 ## The sabotages
 

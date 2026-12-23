@@ -39,10 +39,10 @@ export function createLiveWorld({ messagesPerBox = MESSAGES_PER_BOX } = {}) {
 
   function describe(event) {
     const who = event.nickname
-    if (event.kind === 'kill_consumer') return `${who} derrubou o consumer ${robotNumber(event.target)}`
-    if (event.kind === 'burst') return `${who} mandou ${event.count} pedidos de uma vez`
-    if (event.kind === 'poison') return `${who} mandou uma mensagem podre`
-    return `${who} duplicou um pedido`
+    if (event.kind === 'kill_consumer') return `${who} killed consumer ${robotNumber(event.target)}`
+    if (event.kind === 'burst') return `${who} sent ${event.count} orders at once`
+    if (event.kind === 'poison') return `${who} sent a poison message`
+    return `${who} duplicated an order`
   }
 
   w.apply = (state) => {
@@ -65,7 +65,7 @@ export function createLiveWorld({ messagesPerBox = MESSAGES_PER_BOX } = {}) {
       const lane = lanes[p.id]
       const owner = p.owner == null ? null : w.robots.findIndex((r) => r.name === p.owner)
       const next = owner === -1 ? null : owner
-      if (!first && next !== null && next !== w.owner[p.id]) w.notify(`Consumer ${next + 1} assumiu a partição ${p.id + 1}`, 3.5)
+      if (!first && next !== null && next !== w.owner[p.id]) w.notify(`Consumer ${next + 1} took over partition ${p.id + 1}`, 3.5)
       w.owner[p.id] = next
 
       const sent = Math.floor(p.end_offset / messagesPerBox), taken = Math.floor(p.committed_offset / messagesPerBox)
@@ -95,10 +95,10 @@ export function createLiveWorld({ messagesPerBox = MESSAGES_PER_BOX } = {}) {
       } else if (down && !r.down) {
         r.away = true
         if (r.load) { deliver(r, r.load); r.load = null } // it was already done with: the group had committed it
-        if (r.killedBy === null || w.now - r.killedBy > 3) w.notify(`Consumer ${i + 1} caiu`)
+        if (r.killedBy === null || w.now - r.killedBy > 3) w.notify(`Consumer ${i + 1} is down`)
       } else if (r.away && !down && c.in_group) {
         r.away = false
-        w.notify(`Consumer ${i + 1} voltou`)
+        w.notify(`Consumer ${i + 1} is back`)
       }
       r.down = down
     })
@@ -109,7 +109,7 @@ export function createLiveWorld({ messagesPerBox = MESSAGES_PER_BOX } = {}) {
   }
 
   function deliver(r, box) {
-    if (box.kind === 'poison') toQuarantine(w, r, box, '5 tentativas, foi para a quarentena')
+    if (box.kind === 'poison') toQuarantine(w, r, box, '5 attempts, sent to quarantine')
     else if (box.kind === 'duplicate') discard(w, r, box)
     else toBank(w, r, box)
   }
@@ -191,13 +191,13 @@ export function createLiveWorld({ messagesPerBox = MESSAGES_PER_BOX } = {}) {
   }
 
   w.status = () => {
-    if (!w.connected) return 'Reconectando ao servidor…'
-    if (!w.state) return 'Carregando…'
-    if (!w.healthy) return 'Sem leitura do sistema: mostrando a última'
+    if (!w.connected) return 'Reconnecting to the server…'
+    if (!w.state) return 'Loading…'
+    if (!w.healthy) return 'No reading from the system: showing the last one'
     const down = w.robots.filter((r) => r.down).length, lag = Math.round(w.shownLag)
-    if (down === LANES.length) return 'A produção quebrou!'
+    if (down === LANES.length) return 'Production is down!'
     if (w.now < w.noticeUntil) return w.notice
-    return `${down ? 'Consumer caído' : lag > 150 ? 'Fila crescendo' : 'Tudo no ar'} · ${lag} na fila`
+    return `${down ? 'Consumer down' : lag > 150 ? 'Queue growing' : 'All good'} · ${lag} queued`
   }
   w.screens = () => ({ queue: `${Math.round(w.shownLag)}`, processed: Math.round(w.shownProcessed), quarantined: w.quarantined })
   // For tests: the bookkeeping of one lane.

@@ -16,7 +16,7 @@ async function chooseMode() {
   try {
     return { live: true, player: await startSession() }
   } catch {
-    return { live: false, reason: 'servidor fora do ar' }
+    return { live: false, reason: 'server is down' }
   }
 }
 const choosingMode = chooseMode()
@@ -260,7 +260,7 @@ function update(dt) {
   }
 
   const screens = world.screens()
-  storeScreen.show('loja', 'pedidos'); kafkaScreen.show(screens.queue, 'na fila'); bankScreen.show(screens.processed, 'gravados'); quarantineScreen.show(screens.quarantined)
+  storeScreen.show('store', 'orders'); kafkaScreen.show(screens.queue, 'queued'); bankScreen.show(screens.processed, 'stored'); quarantineScreen.show(screens.quarantined)
   const down = world.robots.filter((r) => r.down).length
   bankLights.forEach((m, i) => m.color.set(down > i ? '#ff7a6b' : total > 20 ? '#ffd166' : '#7be38b'))
   hud.update(world)

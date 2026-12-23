@@ -19,15 +19,15 @@ export function createSimulation() {
       if (r.load) { s.queues[r.id].unshift(Object.assign(r.load, { x: PICKUP_X, y: 0.45 })); r.load = null }
       r.down = 10
       s.owner = s.owner.map((o, lane) => (o === r.id ? lane : o))
-      s.notify(`Consumer ${r.id + 1} caiu`, 3)
+      s.notify(`Consumer ${r.id + 1} is down`, 3)
       s.points += 50
     },
-    burst() { burst = Math.min(100, burst + 50); s.notify('50 mil pedidos chegando'); s.points += 30 },
-    poison() { poisoned++; s.notify('Mensagem podre a caminho'); s.points += 20 },
+    burst() { burst = Math.min(100, burst + 50); s.notify('50k orders incoming'); s.points += 30 },
+    poison() { poisoned++; s.notify('Poison message on its way'); s.points += 20 },
     duplicate() {
       const id = ++lastId, lane = turn++ % 3 // the same key always lands on the same partition
       for (let i = 0; i < 5; i++) setTimeout(() => send({ kind: 'duplicate', id, lane }), i * 180)
-      s.notify('O mesmo pedido chegou 5 vezes'); s.points += 20
+      s.notify('The same order arrived 5 times'); s.points += 20
     },
   }
 
@@ -51,9 +51,9 @@ export function createSimulation() {
         // The broker only notices the fall after the session timeout. Here it is 3 s; Kafka's default is much longer.
         if (r.down < 7 && s.owner[r.id] === r.id) {
           const alive = s.robots.filter((x) => !x.down).sort((a, b) => Math.abs(a.id - r.id) - Math.abs(b.id - r.id))[0]
-          if (alive) { s.owner[r.id] = alive.id; s.notify(`Consumer ${alive.id + 1} assumiu a partição ${r.id + 1}`, 3.5) }
+          if (alive) { s.owner[r.id] = alive.id; s.notify(`Consumer ${alive.id + 1} took over partition ${r.id + 1}`, 3.5) }
         }
-        if (r.down <= 0) { r.down = 0; s.owner[r.id] = r.id; s.notify(`Consumer ${r.id + 1} voltou`) }
+        if (r.down <= 0) { r.down = 0; s.owner[r.id] = r.id; s.notify(`Consumer ${r.id + 1} is back`) }
         continue
       }
       r.fall = Math.max(0, r.fall - dt * 3)
@@ -62,7 +62,7 @@ export function createSimulation() {
         if (r.wait > 0) continue
         const b = r.load
         r.load = null
-        if (b.kind === 'poison') toQuarantine(s, r, b, '3 tentativas, foi para a quarentena')
+        if (b.kind === 'poison') toQuarantine(s, r, b, '3 attempts, sent to quarantine')
         else if (b.kind === 'duplicate' && charged.has(b.id)) discard(s, r, b)
         else { charged.add(b.id); s.processed++; toBank(s, r, b) }
         continue
@@ -78,10 +78,10 @@ export function createSimulation() {
   }
   s.status = () => {
     const down = s.robots.filter((r) => r.down).length, n = s.total()
-    if (down === 3) return 'Você quebrou a produção!'
+    if (down === 3) return 'You broke production!'
     if (s.now < s.noticeUntil) return s.notice
-    return `${down ? 'Consumer caído' : n > 14 ? 'Fila crescendo' : 'Tudo no ar'} · ${n} mil na fila`
+    return `${down ? 'Consumer down' : n > 14 ? 'Queue growing' : 'All good'} · ${n}k queued`
   }
-  s.screens = () => ({ queue: `${s.total()} mil`, processed: s.processed, quarantined: s.quarantined })
+  s.screens = () => ({ queue: `${s.total()}k`, processed: s.processed, quarantined: s.quarantined })
   return s
 }

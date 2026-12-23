@@ -5,18 +5,17 @@ import secrets
 import time
 from dataclasses import dataclass
 
-# Nicknames are shown in the game UI, which is in Portuguese. The adjectives have the
-# same form in masculine and feminine, so any pair reads well.
-ANIMALS = ("Capivara", "Tatu", "Quati", "Tucano", "Jabuti", "Sagui", "Lontra", "Arara", "Preá", "Mico",
-           "Tamanduá", "Jacaré", "Coruja", "Gambá", "Lhama", "Pinguim", "Ouriço", "Morcego", "Polvo", "Texugo")
-ADJECTIVES = ("Veloz", "Audaz", "Sagaz", "Voraz", "Tenaz", "Feliz", "Ágil", "Sutil", "Valente", "Rebelde",
-              "Insone", "Gigante", "Elegante", "Febril", "Gentil", "Leal", "Brilhante", "Paciente", "Triste", "Livre")
+# Nicknames are shown in the game UI. Mostly Brazilian animals, as a nod to where the game was made.
+ANIMALS = ("Capybara", "Armadillo", "Coati", "Toucan", "Tortoise", "Marmoset", "Otter", "Macaw", "Cavy", "Tamarin",
+           "Anteater", "Caiman", "Owl", "Opossum", "Llama", "Penguin", "Hedgehog", "Bat", "Octopus", "Badger")
+ADJECTIVES = ("Swift", "Bold", "Clever", "Hungry", "Stubborn", "Happy", "Nimble", "Sneaky", "Brave", "Rebel",
+              "Sleepless", "Giant", "Fancy", "Feverish", "Gentle", "Loyal", "Shiny", "Patient", "Grumpy", "Wild")
 
 SESSION_IDLE_SECONDS = 2 * 60 * 60
 
 
 def random_nickname(rng: random.Random = random) -> str:
-    return f"{rng.choice(ANIMALS)} {rng.choice(ADJECTIVES)}"
+    return f"{rng.choice(ADJECTIVES)} {rng.choice(ANIMALS)}"
 
 
 @dataclass

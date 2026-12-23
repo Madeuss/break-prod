@@ -54,7 +54,7 @@ export function toQuarantine(w, r, box, notice) {
 }
 
 export function discard(w, r, box) {
-  w.notify('Repetido: já foi cobrado, ignorado')
+  w.notify('Duplicate: already charged, skipped')
   w.flying.push({ box, from: hands(r), to: [2.75, 2.6, r.z], t: 0, speed: 1.8, arc: 0, fades: true })
 }
 

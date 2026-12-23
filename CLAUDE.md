@@ -4,7 +4,7 @@ Jogo web em 3D, projeto de estudo para mostrar num post no LinkedIn. Roda na má
 
 Público: quem vê o post, que precisa entender em 30 segundos pelo vídeo, e quem abre o repositório, que vai querer ver a arquitetura e rodar.
 
-Converse em português do Brasil. **Todo o código em inglês**: nomes de arquivos e pastas, identificadores, variáveis de ambiente, tabelas, tópicos, comentários, docstrings e documentação técnica (README, ADR). Só os textos da interface ficam em português por enquanto. Código antigo em português (`ferramentas/`, os nomes dos arquivos e nós dos modelos) não é motivo para continuar em português.
+Converse em português do Brasil. **Todo o código em inglês**: nomes de arquivos e pastas, identificadores, variáveis de ambiente, tabelas, tópicos, comentários, docstrings e documentação técnica (README, ADR). **A interface do jogo também é em inglês** (decidido em 22/12/2026): botões, avisos, apelidos e as telas desenhadas nos modelos. Código antigo em português (`ferramentas/`, os nomes dos arquivos e nós dos modelos) não é motivo para continuar em português.
 
 ## Regras de trabalho
 
@@ -336,7 +336,7 @@ As etapas vão em ordem, e cada uma só fecha quando o teste dela passar.
 ### O que precisa estar pronto para o post
 
 - README em inglês, com GIF, diagrama e como rodar com `docker compose up`. Feito, o GIF é `docs/media/demo.gif`.
-- Vídeo curto do jogo: uma sabotagem de cada tipo e o Kafka se recuperando. Feito em 22/12/2026: `media-src/demo-linkedin.mp4` (37 s, 1280×720, fora do Git). Para gravar de novo, com a pilha no ar: `python media-src/record.py <pasta>`. Ele abre um Chrome sem janela, espera uma rodada com tempo, clica nos quatro botões e salva os quadros com `frames.txt` para o `ffmpeg -f concat`.
+- Vídeo curto do jogo: uma sabotagem de cada tipo e o Kafka se recuperando. Feito em 22/12/2026: `media-src/demo-linkedin.mp4` (41 s, 1280×720, interface em inglês, fora do Git). Para gravar de novo, com a pilha no ar: `python media-src/record.py <pasta>`. Ele abre um Chrome sem janela, espera uma rodada com tempo, clica nos quatro botões e salva os quadros com `frames.txt` para o `ffmpeg -f concat`.
 - Um ADR curto: por que Kafka, e não Redis ou Postgres. Feito: `docs/adr/002-why-kafka.md`.
 - Repositório público. Feito em 22/12/2026, depois de conferir os termos do Tripo (seção Git) e o histórico sem segredos.
 

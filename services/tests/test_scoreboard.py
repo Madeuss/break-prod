@@ -16,11 +16,11 @@ def snapshot(lags, owners=("consumer-1", "consumer-2", "consumer-3"), down=(), d
 
 def test_a_burst_is_credited_with_the_lag_it_added():
     board = Scoreboard()
-    board.burst_sent(1, "s1", "Tatu Veloz", 600, snapshot([2, 2, 2]), now=0)
+    board.burst_sent(1, "s1", "Swift Armadillo", 600, snapshot([2, 2, 2]), now=0)
     for t, lags in enumerate([[150, 150, 150], [200, 210, 190], [100, 90, 80], [2, 2, 2]], start=1):
         board.observe(snapshot(lags), now=t * 3)
     [row] = board.standings(1, snapshot([2, 2, 2]))
-    assert row["nickname"] == "Tatu Veloz" and row["burst_lag"] == 600 - 6 and row["bursts"] == 1
+    assert row["nickname"] == "Swift Armadillo" and row["burst_lag"] == 600 - 6 and row["bursts"] == 1
     assert row["score"] == 99 and row["kill_lag"] == 0  # 594 / 6: a typical burst is worth about 100
     assert board.bursts == []  # closed once the lag was back to where it started
 

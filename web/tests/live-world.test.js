@@ -41,7 +41,7 @@ test('the first state puts the lag on the belts, one box per ten messages, witho
   const world = live(state({ ends: [1000, 1250, 980], commits: [1000, 1200, 900] }))
   assert.deepEqual(world.queues.map((q) => q.length), [0, 5, 8])
   assert.equal(world.flying.length, 0)
-  assert.equal(world.status(), 'Tudo no ar · 130 na fila')
+  assert.equal(world.status(), 'All good · 130 queued')
 })
 
 test('written messages fly in from the store, committed ones go to the bank in the owner\'s hands', () => {
@@ -65,27 +65,27 @@ test('written messages fly in from the store, committed ones go to the bank in t
 test('a fallen consumer falls on screen, its partition moves on, and it comes back', () => {
   const world = live(state({ ends: [100, 100, 100] }))
   world.apply(state({ ends: [100, 100, 100], up: [true, false, true] }))
-  assert.equal(world.status(), 'Consumer 2 caiu')
+  assert.equal(world.status(), 'Consumer 2 is down')
   run(world, 0.5)
   assert.equal(world.robots[1].fall, 1)
 
   world.apply(state({ ends: [100, 180, 100], commits: [100, 100, 100], owners: ['consumer-1', 'consumer-1', 'consumer-3'], up: [true, false, true] }))
-  assert.equal(world.status(), 'Consumer 1 assumiu a partição 2')
+  assert.equal(world.status(), 'Consumer 1 took over partition 2')
   run(world, 4)
   assert.ok(Math.abs(world.robots[0].z - LANES[1]) < 0.05, 'consumer 1 walked over to the belt that piled up')
 
   world.apply(state({ ends: [100, 180, 100], commits: [100, 180, 100], owners: ['consumer-1', 'consumer-2', 'consumer-3'] }))
-  assert.equal(world.status(), 'Consumer 2 voltou')
+  assert.equal(world.status(), 'Consumer 2 is back')
   run(world, 1)
   assert.equal(world.robots[1].fall, 0)
 })
 
 test('a kill from a player is told by name, and the fall does not hide it', () => {
-  const world = live(state({ events: [{ id: 7, kind: 'burst', nickname: 'Antiga', count: 600 }] }))
-  assert.notEqual(world.status(), 'Antiga mandou 600 pedidos de uma vez', 'events from before the page opened stay quiet')
-  world.apply(state({ events: [{ id: 8, kind: 'kill_consumer', nickname: 'Capivara Audaz', target: 'consumer-3' }] }))
+  const world = live(state({ events: [{ id: 7, kind: 'burst', nickname: 'Old Timer', count: 600 }] }))
+  assert.notEqual(world.status(), 'Old Timer sent 600 orders at once', 'events from before the page opened stay quiet')
+  world.apply(state({ events: [{ id: 8, kind: 'kill_consumer', nickname: 'Bold Capybara', target: 'consumer-3' }] }))
   world.apply(state({ up: [true, true, false] }))
-  assert.equal(world.status(), 'Capivara Audaz derrubou o consumer 3')
+  assert.equal(world.status(), 'Bold Capybara killed consumer 3')
 })
 
 test('a poison message goes to the quarantine and a blocked duplicate vanishes', () => {
@@ -95,13 +95,13 @@ test('a poison message goes to the quarantine and a blocked duplicate vanishes',
   run(world, 0.2)
   assert.equal(world.robots[2].load?.kind, 'poison')
   run(world, 1.6)
-  assert.equal(world.status(), '5 tentativas, foi para a quarentena')
+  assert.equal(world.status(), '5 attempts, sent to quarantine')
   run(world, 1.5)
   assert.equal(world.quarantined, 5)
 
   world.apply(state({ ends: [10, 10, 10], dead: [0, 0, 1], dups: [1, 0, 0] }))
   run(world, 0.6)
-  assert.equal(world.status(), 'Repetido: já foi cobrado, ignorado')
+  assert.equal(world.status(), 'Duplicate: already charged, skipped')
 })
 
 test('duplicates going back to zero at a new round add no boxes', () => {
@@ -145,8 +145,8 @@ test('offsets that go backwards (the topic was recreated) start the lane over', 
 test('without a connection the page says so instead of pretending', () => {
   const world = live(state())
   world.connected = false
-  assert.equal(world.status(), 'Reconectando ao servidor…')
+  assert.equal(world.status(), 'Reconnecting to the server…')
   world.connected = true
   world.apply(state({ up: [false, false, false] }))
-  assert.equal(world.status(), 'A produção quebrou!')
+  assert.equal(world.status(), 'Production is down!')
 })
